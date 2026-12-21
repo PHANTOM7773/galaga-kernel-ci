@@ -1,0 +1,40 @@
+From 303c6b0d3364c2d86eb7428e3e3c067f4c34ab92 Mon Sep 17 00:00:00 2001
+From: Sultan Alsawaf <sultan@kerneltoast.com>
+Date: Sun, 28 Feb 2021 19:05:59 -0800
+Subject: [PATCH] PM / freezer: Reduce freeze timeout to 1 second for Android
+
+[Samaksh Kamboj: Adapt to 6.1 and drop the CONFIG_ANDROID checks]
+Signed-off-by: Samaksh Kamboj <samakshk4@gmail.com>
+Signed-off-by: sreelekshman <sreelekshmanchunakara@gmail.com>
+---
+ kernel/power/main.c    | 3 +++
+ kernel/power/process.c | 2 +-
+ 2 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/kernel/power/main.c b/kernel/power/main.c
+index d5312084dc419..26fbe226c2b8d 100644
+--- a/kernel/power/main.c
++++ b/kernel/power/main.c
+@@ -913,6 +913,9 @@ static ssize_t pm_freeze_timeout_store(struct kobject *kobj,
+ {
+ 	unsigned long val;
+ 
++	/* Don't let anything in Android change the freeze timeout */
++	return n;
++
+ 	if (kstrtoul(buf, 10, &val))
+ 		return -EINVAL;
+ 
+diff --git a/kernel/power/process.c b/kernel/power/process.c
+index 319e4f7e40adc..2906826663c39 100644
+--- a/kernel/power/process.c
++++ b/kernel/power/process.c
+@@ -25,7 +25,7 @@
+ /*
+  * Timeout for stopping processes
+  */
+-unsigned int __read_mostly freeze_timeout_msecs = 20 * MSEC_PER_SEC;
++unsigned int __read_mostly freeze_timeout_msecs = MSEC_PER_SEC;
+ 
+ static int try_to_freeze_tasks(bool user_only)
+ {

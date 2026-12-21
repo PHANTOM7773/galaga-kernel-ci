@@ -1,0 +1,63 @@
+From 84a00a273af6733cfb7b6c1a85ff588c1ab24c6b Mon Sep 17 00:00:00 2001
+From: Sultan Alsawaf <sultan@kerneltoast.com>
+Date: Sun, 17 Dec 2023 19:04:28 -0800
+Subject: [PATCH] sched/cass: Fix CPU selection when no candidate CPUs are idle
+
+When no candidate CPUs are idle, CASS would keep `cidx` unchanged, and thus
+`best == curr` would always be true. As a result, since the empty candidate
+slot never changes, the current candidate `curr` always overwrites the best
+candidate `best`. This causes the last valid CPU to always be selected by
+CASS when no CPUs are idle (i.e., under heavy load).
+
+Fix it by ensuring that the CPU loop in cass_best_cpu() flips the free
+candidate index after the first candidate CPU is evaluated.
+
+Signed-off-by: Sultan Alsawaf <sultan@kerneltoast.com>
+---
+ kernel/sched/cass.c | 19 +++++++++----------
+ 1 file changed, 9 insertions(+), 10 deletions(-)
+
+diff --git a/kernel/sched/cass.c b/kernel/sched/cass.c
+index 9d2bd3a35f80..e285a09c9f13 100644
+--- a/kernel/sched/cass.c
++++ b/kernel/sched/cass.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+- * Copyright (C) 2023 Sultan Alsawaf <sultan@kerneltoast.com>.
++ * Copyright (C) 2023-2024 Sultan Alsawaf <sultan@kerneltoast.com>.
+  */
+ 
+ /**
+@@ -123,10 +123,8 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
+ 		if ((sync && cpu == smp_processor_id()) ||
+ 		    available_idle_cpu(cpu) || sched_idle_cpu(cpu)) {
+ 			/* Discard any previous non-idle candidate */
+-			if (!has_idle) {
++			if (!has_idle)
+ 				best = curr;
+-				cidx ^= 1;
+-			}
+ 			has_idle = true;
+ 
+ 			/* Nonzero exit latency indicates this CPU is idle */
+@@ -165,12 +163,13 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
+ 		/* Calculate the relative utilization for this CPU candidate */
+ 		curr->util = curr->util * SCHED_CAPACITY_SCALE / curr->cap;
+ 
+-		/* If @best == @curr then there's no need to compare them */
+-		if (best == curr)
+-			continue;
+-
+-		/* Check if this CPU is better than the best CPU found */
+-		if (cass_cpu_better(curr, best, prev_cpu, sync)) {
++		/*
++		 * Check if this CPU is better than the best CPU found so far.
++		 * If @best == @curr then there's no need to compare them, but
++		 * cidx still needs to be changed to the other candidate slot.
++		 */
++		if (best == curr ||
++		    cass_cpu_better(curr, best, prev_cpu, sync)) {
+ 			best = curr;
+ 			cidx ^= 1;
+ 		}

@@ -14,7 +14,12 @@ on:
         default: true
         type: boolean
       enable_bbr:
-        description: "Enable TCP BBR congestion control"
+        description: "Enable TCP BBRv3 (+ BBR) congestion control"
+        required: true
+        default: true
+        type: boolean
+      enable_pro_tuning:
+        description: "Apply curated KMI-safe MTK 6.1 patches (CASS, BORE, ADIOS, BBRv3, MGLRU/mm, f2fs, arm64)"
         required: true
         default: true
         type: boolean
@@ -30,6 +35,11 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      - name: Checkout CI patches and scripts
+        uses: actions/checkout@v4
+        with:
+          path: ci
+
       - name: Maximize runner disk space
         run: |
           df -h
@@ -56,6 +66,18 @@ jobs:
           repo init -u https://github.com/nothing-galaga/kernel_manifest-6.1 -b master --depth=1
           repo sync -c --no-tags --no-clone-bundle -j8
           ls -la
+
+      - name: Apply curated MTK 6.1 performance patches (CASS, BORE, ADIOS, BBRv3, MM, ARM64)
+        if: ${{ inputs.enable_pro_tuning }}
+        run: |
+          bash ci/scripts/apply_pro_patches.sh src/kernel-6.1 ci/patches/pro
+          cat <<'EOF' >> src/kernel-6.1/arch/arm64/configs/gki_defconfig
+          CONFIG_SCHED_CASS=y
+          CONFIG_SCHED_BORE=y
+          CONFIG_MQ_IOSCHED_ADIOS=y
+          CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
+          CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
+          EOF
 
       - name: Integrate KernelSU-Next (Kleaf-safe physical copy)
         if: ${{ inputs.enable_ksu }}
@@ -88,10 +110,30 @@ jobs:
           CONFIG_KSU=y
           EOF
 
-      - name: Enable TCP BBR congestion control
+      - name: Enable TCP BBRv3 / BBR congestion control & FQ_PIE/CAKE qdiscs
         if: ${{ inputs.enable_bbr }}
         run: |
-          cat <<'EOF' >> src/kernel-6.1/arch/arm64/configs/gki_defconfig
+          if [ "${{ inputs.enable_pro_tuning }}" = "true" ]; then
+            cat <<'EOF' >> src/kernel-6.1/arch/arm64/configs/gki_defconfig
+          CONFIG_TCP_CONG_ADVANCED=y
+          # CONFIG_TCP_CONG_BIC is not set
+          # CONFIG_TCP_CONG_WESTWOOD is not set
+          # CONFIG_TCP_CONG_HTCP is not set
+          CONFIG_TCP_CONG_BBR=y
+          CONFIG_TCP_CONG_BBR3=y
+          CONFIG_NET_SCH_FQ=y
+          CONFIG_NET_SCH_PIE=y
+          CONFIG_NET_SCH_FQ_PIE=y
+          CONFIG_NET_SCH_CAKE=y
+          CONFIG_NET_SCH_DEFAULT=y
+          CONFIG_DEFAULT_FQ_PIE=y
+          # CONFIG_DEFAULT_CUBIC is not set
+          # CONFIG_DEFAULT_BBR is not set
+          CONFIG_DEFAULT_BBR3=y
+          CONFIG_DEFAULT_TCP_CONG="bbr3"
+          EOF
+          else
+            cat <<'EOF' >> src/kernel-6.1/arch/arm64/configs/gki_defconfig
           CONFIG_TCP_CONG_ADVANCED=y
           # CONFIG_TCP_CONG_BIC is not set
           # CONFIG_TCP_CONG_WESTWOOD is not set
@@ -101,6 +143,7 @@ jobs:
           CONFIG_DEFAULT_BBR=y
           CONFIG_DEFAULT_TCP_CONG="bbr"
           EOF
+          fi
 
       - name: Skip check_defconfig for appended options
         run: |

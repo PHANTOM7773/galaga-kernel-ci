@@ -1,0 +1,57 @@
+From 847e4f793fdea966725c2e9c2fd4b295f8767cf3 Mon Sep 17 00:00:00 2001
+From: Sultan Alsawaf <sultan@kerneltoast.com>
+Date: Wed, 28 Feb 2024 21:07:44 -0800
+Subject: [PATCH] sched/cass: Clean up local variable scope in cass_best_cpu()
+
+Move `curr` and `idle_state` to within the loop's scope for better
+readability. Also, leave a comment about `curr->cpu` to make it clear that
+`curr->cpu` must be initialized within the loop in order for `best->cpu` to
+be valid.
+
+Signed-off-by: Sultan Alsawaf <sultan@kerneltoast.com>
+---
+ kernel/sched/cass.c | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/kernel/sched/cass.c b/kernel/sched/cass.c
+index e285a09c9f13..c089f8a38c8a 100644
+--- a/kernel/sched/cass.c
++++ b/kernel/sched/cass.c
+@@ -94,8 +94,7 @@ bool cass_cpu_better(const struct cass_cpu_cand *a,
+ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
+ {
+ 	/* Initialize @best such that @best always has a valid CPU at the end */
+-	struct cass_cpu_cand cands[2], *best = cands, *curr;
+-	struct cpuidle_state *idle_state;
++	struct cass_cpu_cand cands[2], *best = cands;
+ 	bool has_idle = false;
+ 	unsigned long p_util;
+ 	int cidx = 0, cpu;
+@@ -110,11 +109,16 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
+ 	 * an RCU read lock, an RCU read lock isn't needed because we're not
+ 	 * preemptible and RCU-sched is unified with normal RCU. Therefore,
+ 	 * non-preemptible contexts are implicitly RCU-safe.
++	 *
++	 * Note: @curr->cpu must be initialized before this loop ends. This is
++	 * necessary to ensure @best->cpu contains a valid CPU upon returning;
++	 * otherwise, if only one CPU is allowed and it is skipped before
++	 * @curr->cpu is set, then @best->cpu will be garbage.
+ 	 */
+ 	for_each_cpu_and(cpu, p->cpus_ptr, cpu_active_mask) {
+-		/* Use the free candidate slot */
+-		curr = &cands[cidx];
+-		curr->cpu = cpu;
++		/* Use the free candidate slot for @curr */
++		struct cass_cpu_cand *curr = &cands[cidx];
++		struct cpuidle_state *idle_state;
+ 
+ 		/*
+ 		 * Check if this CPU is idle or only has SCHED_IDLE tasks. For
+@@ -168,6 +172,7 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
+ 		 * If @best == @curr then there's no need to compare them, but
+ 		 * cidx still needs to be changed to the other candidate slot.
+ 		 */
++		curr->cpu = cpu;
+ 		if (best == curr ||
+ 		    cass_cpu_better(curr, best, prev_cpu, sync)) {
+ 			best = curr;

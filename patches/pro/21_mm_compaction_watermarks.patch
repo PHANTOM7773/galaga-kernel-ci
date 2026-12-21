@@ -1,0 +1,62 @@
+From 6c2b39fd1a18f26eb0dffbfa97437d79c648faa5 Mon Sep 17 00:00:00 2001
+From: Michal Clapinski <mclapinski@google.com>
+Date: Fri, 4 Apr 2025 13:11:03 +0200
+Subject: [PATCH] BACKPORT: mm/compaction: reduce the difference between low
+ and high watermarks
+
+[ Upstream commit 98c9389042f4d1e6aa73fbaf79e2e962c9497fc5 ]
+
+[ Backport note: the fragmentation_score_wmark() helper has an extra pg_data_t argument in this tree, but the watermark computation is unchanged. ]
+
+Reduce the diff between low and high watermarks when compaction
+proactiveness is set to high.  This allows users who set the proactiveness
+really high to have more stable fragmentation score over time.
+
+Link: https://lkml.kernel.org/r/20250404111103.1994507-3-mclapinski@google.com
+Signed-off-by: Michal Clapinski <mclapinski@google.com>
+Cc: Mel Gorman <mgorman@techsingularity.net>
+Cc: Vlastimil Babka <vbabka@suse.cz>
+Signed-off-by: Andrew Morton <akpm@linux-foundation.org>
+
+(cherry picked from commit 98c9389042f4d1e6aa73fbaf79e2e962c9497fc5)
+Signed-off-by: Samaksh Kamboj <samakshk4@gmail.com>
+---
+ Documentation/admin-guide/sysctl/vm.rst | 6 ++++++
+ mm/compaction.c                         | 5 +++--
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/admin-guide/sysctl/vm.rst b/Documentation/admin-guide/sysctl/vm.rst
+index 988f6a4c8084f..ea916138f8274 100644
+--- a/Documentation/admin-guide/sysctl/vm.rst
++++ b/Documentation/admin-guide/sysctl/vm.rst
+@@ -128,6 +128,12 @@ to latency spikes in unsuspecting applications. The kernel employs
+ various heuristics to avoid wasting CPU cycles if it detects that
+ proactive compaction is not being effective.
+ 
++Setting the value above 80 will, in addition to lowering the acceptable level
++of fragmentation, make the compaction code more sensitive to increases in
++fragmentation, i.e. compaction will trigger more often, but reduce
++fragmentation by a smaller amount.
++This makes the fragmentation level more stable over time.
++
+ Be careful when setting it to extreme values like 100, as that may
+ cause excessive background compaction activity.
+ 
+diff --git a/mm/compaction.c b/mm/compaction.c
+index de0e3a9090a11..b0842b6fa3cb4 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -2077,10 +2077,11 @@ static unsigned int fragmentation_score_node(pg_data_t *pgdat)
+ 
+ static unsigned int fragmentation_score_wmark(pg_data_t *pgdat, bool low)
+ {
+-	unsigned int wmark_low;
++	unsigned int wmark_low, leeway;
+ 
+ 	wmark_low = 100U - sysctl_compaction_proactiveness;
+-	return low ? wmark_low : min(wmark_low + 10, 100U);
++	leeway = min(10U, wmark_low / 2);
++	return low ? wmark_low : min(wmark_low + leeway, 100U);
+ }
+ 
+ static bool should_proactive_compact_node(pg_data_t *pgdat)

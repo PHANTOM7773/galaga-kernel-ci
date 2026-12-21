@@ -1,0 +1,40 @@
+From 8f446271e3eb64991f3c2b10bd61dc7ead7948aa Mon Sep 17 00:00:00 2001
+From: Sultan Alsawaf <sultan@kerneltoast.com>
+Date: Tue, 12 Mar 2024 16:55:56 -0700
+Subject: [PATCH] sched/cass: Only treat sync waker CPU as idle if there's one
+ task running
+
+For synchronized wakes, the waker's CPU should only be treated as idle if
+there aren't any other running tasks on that CPU. This is because, for
+synchronized wakes, it is assumed that the waker will immediately go to
+sleep after waking the wakee; therefore, if there aren't any other tasks
+running on the waker's CPU, it'll go idle and should be treated as such to
+improve task placement.
+
+This optimization only applies when there aren't any other tasks running on
+the waker's CPU, however.
+
+Fix it by ensuring that there's only the waker running on its CPU.
+
+Signed-off-by: Sultan Alsawaf <sultan@kerneltoast.com>
+---
+ kernel/sched/cass.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/kernel/sched/cass.c b/kernel/sched/cass.c
+index bb477a7164b4..8d2b73a232b8 100644
+--- a/kernel/sched/cass.c
++++ b/kernel/sched/cass.c
+@@ -156,9 +156,10 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
+ 
+ 		/*
+ 		 * Check if this CPU is idle or only has SCHED_IDLE tasks. For
+-		 * sync wakes, always treat the current CPU as idle.
++		 * sync wakes, treat the current CPU as idle if @current is the
++		 * only running task.
+ 		 */
+-		if ((sync && cpu == smp_processor_id()) ||
++		if ((sync && cpu == smp_processor_id() && rq->nr_running == 1) ||
+ 		    available_idle_cpu(cpu) || sched_idle_cpu(cpu)) {
+ 			/*
+ 			 * A non-idle candidate may be better when @p is uclamp

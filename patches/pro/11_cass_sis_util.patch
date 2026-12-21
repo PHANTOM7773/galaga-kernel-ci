@@ -1,0 +1,30 @@
+From d182966cf79f18ef40e996f9e44c93fc4511013e Mon Sep 17 00:00:00 2001
+From: Sultan Alsawaf <sultan@kerneltoast.com>
+Date: Sat, 28 Dec 2024 22:56:46 -0800
+Subject: [PATCH] sched/fair: Make CASS imply !SIS_UTIL as a small optimization
+
+CASS doesn't make use of the statistics computed for the SIS_UTIL feature.
+As such, update_idle_cpu_scan() can be skipped entirely when CASS is
+enabled, as a small optimization win.
+
+Signed-off-by: Sultan Alsawaf <sultan@kerneltoast.com>
+---
+ kernel/sched/fair.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 14c7cfbc2b52..c732c8fcb15e 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -9962,6 +9962,11 @@ static void update_idle_cpu_scan(struct lb_env *env,
+ 	struct sched_domain_shared *sd_share;
+ 	int llc_weight, pct;
+ 	u64 x, y, tmp;
++
++	/* CASS doesn't use this, so this can be skipped as an optimization */
++	if (IS_ENABLED(CONFIG_SCHED_CASS))
++		return;
++
+ 	/*
+ 	 * Update the number of CPUs to scan in LLC domain, which could
+ 	 * be used as a hint in select_idle_cpu(). The update of sd_share

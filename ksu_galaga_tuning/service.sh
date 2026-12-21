@@ -18,13 +18,16 @@ if [ -d /dev/cpuctl/multimedia ]; then
   echo 1 > /dev/cpuctl/multimedia/cpu.uclamp.latency_sensitive 2>/dev/null || true
 fi
 
-# 2. Enforce TCP BBR if compiled into kernel
-if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
+# 2. Enforce TCP BBRv3 (or BBR fallback) if compiled into kernel
+if grep -qw bbr3 /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
+  echo bbr3 > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || true
+elif grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
   echo bbr > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || true
 fi
 
-# 3. Re-assert balanced VM & UFS read_ahead
+# 3. Re-assert balanced VM, ADIOS I/O scheduler (if built), & UFS read_ahead
 echo 40 > /proc/sys/vm/swappiness 2>/dev/null || true
 for q in /sys/block/sda/queue /sys/block/dm-*/queue; do
+  [ -w "$q/scheduler" ] && grep -qw adios "$q/scheduler" 2>/dev/null && echo adios > "$q/scheduler" 2>/dev/null || true
   [ -w "$q/read_ahead_kb" ] && echo 128 > "$q/read_ahead_kb" 2>/dev/null || true
 done

@@ -1,0 +1,35 @@
+From 8ba297bcb667c65b234caa2447ae0d4c980d6ad5 Mon Sep 17 00:00:00 2001
+From: Sultan Alsawaf <sultan@kerneltoast.com>
+Date: Mon, 6 May 2024 23:43:57 -0700
+Subject: [PATCH] sched/cass: Honor uclamp even when no CPUs can satisfy the
+ requirement
+
+When all CPUs available to a uclamp'd process are thermal throttled, it is
+possible for them to be throttled below the uclamp minimum requirement. In
+this case, CASS only considers uclamp when it compares relative utilization
+and nowhere else; i.e., CASS essentially ignores the most important aspect
+of uclamp.
+
+Fix it so that CASS tries to honor uclamp even when no CPUs available to a
+uclamp'd process are capable of fully meeting the uclamp minimum.
+
+Signed-off-by: Sultan Alsawaf <sultan@kerneltoast.com>
+---
+ kernel/sched/cass.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/kernel/sched/cass.c b/kernel/sched/cass.c
+index 2397ae6dcb17..34541d50025f 100644
+--- a/kernel/sched/cass.c
++++ b/kernel/sched/cass.c
+@@ -171,8 +171,8 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
+ 		/* Get the _current_, throttled maximum capacity of this CPU */
+ 		curr->cap_max = curr->cap_orig - thermal_load_avg(rq);
+ 
+-		/* Prefer the CPU that meets the uclamp minimum requirement */
+-		if (curr->cap_max < uc_min && best->cap_max >= uc_min)
++		/* Prefer the CPU that more closely meets the uclamp minimum */
++		if (curr->cap_max < uc_min && curr->cap_max < best->cap_max)
+ 			continue;
+ 
+ 		/*
