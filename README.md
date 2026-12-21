@@ -5,7 +5,7 @@ GitHub Actions workflow to build a **KMI-safe `6.1.138` GKI kernel** from `nothi
 ## Quick Setup
 1. Create a new GitHub repository (or push this folder to one of yours):
    ```bash
-   cd /Users/yps/dev/port/port-okay/galaga-kernel-ci
+   cd /Users/dev/port/port-okay/galaga-kernel-ci
    git init
    git add .
    git commit -m "Add Galaga GKI 6.1 + KernelSU-Next workflow"
