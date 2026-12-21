@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 1 ]]; then
-  echo "Usage: $0 /path/to/Image.lz4" >&2
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+  echo "Usage: $0 /path/to/Image.lz4 [/path/to/out_boot.img]" >&2
   exit 1
 fi
 
 KERNEL_LZ4="$1"
 BASE="/Users/yps/dev/port/port-okay"
 STOCK_BOOT="$BASE/stock_NOS_cmf_phone_2_pro/boot.img"
-OUT_BOOT="$BASE/port-for-galaga/boot-galaga-ksun.img"
+OUT_BOOT="${2:-$BASE/port-for-galaga/boot-galaga-ksun.img}"
 MAGISKBOOT="/Users/yps/.gemini/antigravity-cli/brain/63ed7c5f-3f82-4a23-951a-64b47afb92d6/scratch/tools/magiskboot"
 AVBTOOL="$BASE/mysticgsi/tools/avb/avbtool.py"
 AVB_KEY="$BASE/mysticgsi/tools/avb/testkey_rsa2048.pem"
