@@ -3,6 +3,8 @@ set -euo pipefail
 
 KERNEL_DIR="${1:?Usage: apply_pro_patches.sh <kernel-6.1-dir> <patches-dir>}"
 PATCH_DIR="${2:?Usage: apply_pro_patches.sh <kernel-6.1-dir> <patches-dir>}"
+KERNEL_DIR="$(cd "$KERNEL_DIR" && pwd)"
+PATCH_DIR="$(cd "$PATCH_DIR" && pwd)"
 
 if [ ! -d "$KERNEL_DIR/.git" ] && [ ! -f "$KERNEL_DIR/Makefile" ]; then
   echo "ERROR: Invalid kernel dir: $KERNEL_DIR" >&2
