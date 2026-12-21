@@ -71,7 +71,9 @@ jobs:
           cd ..
 
           rm -rf kernel-6.1/drivers/kernelsu
-          cp -a ksu_tmp/kernel kernel-6.1/drivers/kernelsu
+          # Dereference symlinks (e.g. kernel/include/uapi -> ../../uapi) so Bazel sandbox gets real files.
+          cp -rL ksu_tmp/kernel kernel-6.1/drivers/kernelsu
+          test -f kernel-6.1/drivers/kernelsu/include/uapi/app_profile.h
           rm -rf ksu_tmp
 
           # Kleaf Bazel strips .git directories inside the sandbox, so pin fallback version/tag.
