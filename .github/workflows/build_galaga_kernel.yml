@@ -145,8 +145,9 @@ jobs:
           EOF
           fi
 
-      - name: Skip check_defconfig for appended options
+      - name: Skip check_defconfig and disable GKI protected-module key check for stock system_dlkm
         run: |
+          sed -i 's/^CONFIG_MODULE_SIG_PROTECT=y$/# CONFIG_MODULE_SIG_PROTECT is not set/' src/kernel-6.1/arch/arm64/configs/gki_defconfig
           printf '\nPOST_DEFCONFIG_CMDS=""\n' >> src/kernel-6.1/build.config.gki
 
       - name: Build KMI-safe Galaga GKI kernel with Kleaf (ThinLTO)
