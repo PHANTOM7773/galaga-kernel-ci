@@ -1,0 +1,6 @@
+id=galaga_cos17_sync
+name=Galaga ColorOS 17 HW-SW Sync Tuning
+version=v1.0
+versionCode=1
+author=yps
+description=Unlocks uclamp floors, latency_sensitive scheduling, BBR TCP, and I/O read_ahead on CMF Phone 2 Pro (Galaga) ColorOS 17.

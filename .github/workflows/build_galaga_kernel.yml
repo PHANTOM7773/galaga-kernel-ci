@@ -1,0 +1,148 @@
+name: Build Galaga 6.1 Kernel (GKI + KernelSU-Next)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksun_ref:
+        description: "KernelSU-Next tag or branch (e.g. v3.4.2 or dev)"
+        required: true
+        default: "v3.4.2"
+        type: string
+      enable_ksu:
+        description: "Integrate KernelSU-Next (KPROBES, KMI-safe)"
+        required: true
+        default: true
+        type: boolean
+      enable_bbr:
+        description: "Enable TCP BBR congestion control"
+        required: true
+        default: true
+        type: boolean
+      kmi_strict:
+        description: "Enforce GKI KMI strict symbol check"
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  build-galaga-gki:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Maximize runner disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          docker image prune -af || true
+          df -h
+
+      - name: Install build dependencies and git-repo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio curl flex git libssl-dev libelf-dev \
+            lz4 python3 rsync unzip xz-utils zstd
+          sudo curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+          sudo chmod +x /usr/local/bin/repo
+          git config --global user.name "galaga-ci"
+          git config --global user.email "ci@localhost"
+          git config --global color.ui false
+
+      - name: Sync nothing-galaga/kernel_manifest-6.1
+        run: |
+          mkdir -p src
+          cd src
+          repo init -u https://github.com/nothing-galaga/kernel_manifest-6.1 -b master --depth=1
+          repo sync -c --no-tags --no-clone-bundle -j8
+          ls -la
+
+      - name: Integrate KernelSU-Next (Kleaf-safe physical copy)
+        if: ${{ inputs.enable_ksu }}
+        run: |
+          cd src
+          git clone https://github.com/KernelSU-Next/KernelSU-Next ksu_tmp
+          cd ksu_tmp
+          git checkout "${{ inputs.ksun_ref }}"
+          KSU_COMMITS=$(git rev-list --count HEAD)
+          KSU_VER=$((30000 + KSU_COMMITS))
+          KSU_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "${{ inputs.ksun_ref }}")
+          echo "Resolved KernelSU-Next version=$KSU_VER tag=$KSU_TAG"
+          cd ..
+
+          rm -rf kernel-6.1/drivers/kernelsu
+          cp -a ksu_tmp/kernel kernel-6.1/drivers/kernelsu
+          rm -rf ksu_tmp
+
+          # Kleaf Bazel strips .git directories inside the sandbox, so pin fallback version/tag.
+          sed -i "s/^KSU_VERSION_FALLBACK := .*/KSU_VERSION_FALLBACK := ${KSU_VER}/" kernel-6.1/drivers/kernelsu/Kbuild
+          sed -i "s/^KSU_VERSION_TAG_FALLBACK := .*/KSU_VERSION_TAG_FALLBACK := ${KSU_TAG}/" kernel-6.1/drivers/kernelsu/Kbuild
+
+          grep -q "kernelsu" kernel-6.1/drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> kernel-6.1/drivers/Makefile
+          grep -q 'source "drivers/kernelsu/Kconfig"' kernel-6.1/drivers/Kconfig || \
+            sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' kernel-6.1/drivers/Kconfig
+
+          cat <<'EOF' >> kernel-6.1/arch/arm64/configs/gki_defconfig
+          CONFIG_KSU=y
+          EOF
+
+      - name: Enable TCP BBR congestion control
+        if: ${{ inputs.enable_bbr }}
+        run: |
+          cat <<'EOF' >> src/kernel-6.1/arch/arm64/configs/gki_defconfig
+          CONFIG_TCP_CONG_ADVANCED=y
+          CONFIG_TCP_CONG_BBR=y
+          CONFIG_NET_SCH_FQ=y
+          CONFIG_DEFAULT_BBR=y
+          CONFIG_DEFAULT_TCP_CONG="bbr"
+          EOF
+
+      - name: Skip check_defconfig for appended options
+        run: |
+          printf '\nPOST_DEFCONFIG_CMDS=""\n' >> src/kernel-6.1/build.config.gki
+
+      - name: Build KMI-safe Galaga GKI kernel with Kleaf (ThinLTO)
+        run: |
+          cd src
+          export KERNEL_VERSION=kernel-6.1
+          KMI_FLAG=""
+          if [ "${{ inputs.kmi_strict }}" != "true" ]; then
+            KMI_FLAG="--nokmi_symbol_list_strict_mode"
+          fi
+          mkdir -p out/dist
+          ./tools/bazel run --lto=thin ${KMI_FLAG} //kernel-6.1:kernel_aarch64_dist -- --dist_dir="$(pwd)/out/dist"
+          ls -lh out/dist/
+          strings out/dist/Image | grep -E "Linux version 6\.1" | head -n 3 || true
+
+      - name: Package Galaga boot.img (v4 header + Image.lz4 + AVB hash footer)
+        run: |
+          cd src
+          mkdir -p out/pkg
+          python3 tools/mkbootimg/mkbootimg.py \
+            --header_version 4 \
+            --pagesize 4096 \
+            --kernel out/dist/Image.lz4 \
+            -o out/pkg/boot-galaga.img
+
+          AVBTOOL="prebuilts/kernel-build-tools/linux-x86/bin/avbtool"
+          "$AVBTOOL" add_hash_footer \
+            --image out/pkg/boot-galaga.img \
+            --partition_size 67108864 \
+            --partition_name boot \
+            --prop "com.android.build.boot.os_version:14" \
+            --prop "com.android.build.boot.fingerprint:alps/Galaga_mgvi_64_64only_ww_armv82/mgvi_64_64only_ww_armv82:14/UP1A.231005.007/2512182326:user/release-keys" \
+            --prop "com.android.build.boot.security_patch:2025-06-05"
+          "$AVBTOOL" info_image --image out/pkg/boot-galaga.img
+          cp out/dist/Image out/dist/Image.gz out/dist/Image.lz4 out/pkg/
+          ls -lh out/pkg/
+
+      - name: Upload kernel & boot image artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: galaga-6.1-kernel-artifacts
+          path: |
+            src/out/pkg/boot-galaga.img
+            src/out/pkg/Image.lz4
+            src/out/pkg/Image.gz
+            src/out/pkg/Image
+          retention-days: 14
