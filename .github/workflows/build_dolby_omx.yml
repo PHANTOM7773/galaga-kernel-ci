@@ -78,7 +78,7 @@ jobs:
           CXXFLAGS=(
             --target=aarch64-linux-android34
             --sysroot="$PWD/sysroot_plat"
-            -std=c++17 -O2 -fPIC -Wall -Wno-unused-parameter -Wno-deprecated-declarations
+            -std=gnu++17 -O2 -fPIC -Wall -Wno-unused-parameter -Wno-deprecated-declarations
             -D__ANDROID_VNDK__
             "${INCS[@]}"
           )
@@ -105,7 +105,7 @@ jobs:
 
           # 3. Build vendor.dolby.omx@1.0-service
           "${CXX}" --target=aarch64-linux-android34 --sysroot="$PWD/sysroot_plat" \
-            -std=c++17 -O2 -fPIE -pie -nostdlib++ \
+            -std=gnu++17 -O2 -fPIE -pie -nostdlib++ \
             -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all \
             "$PWD/dolby_omx/service.cpp" \
             -L"$PWD/stubs" -lstagefright_omx -landroid.hardware.media.omx@1.0 -lhidlbase -lutils -lcutils -llog -lc++ -lc -lm -ldl \
