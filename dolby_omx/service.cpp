@@ -17,11 +17,17 @@ void joinRpcThreadpool();
 }
 }
 
-extern "C" int _ZN7android8hardware7details25registerAsServiceInternalERKNS_2spINS_4hidl4base4V1_05IBaseEEERKNSt3__112basic_stringIcNSA_11char_traitsIcEENSA_9allocatorIcEEEE(
-    const void* spIBase,
+extern "C" void* HIDL_FETCH_IOmx(const char* name);
+
+// IOmx::registerAsService(const std::string& name)
+extern "C" int _ZN7android8hardware5media3omx4V1_04IOmx17registerAsServiceERKNSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIcEEEE(
+    void* self,
     const std::string& name);
 
-extern "C" void* HIDL_FETCH_IOmx(const char* name);
+// IOmxStore::registerAsService(const std::string& name)
+extern "C" int _ZN7android8hardware5media3omx4V1_09IOmxStore17registerAsServiceERKNSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIcEEEE(
+    void* self,
+    const std::string& name);
 
 // OmxStore constructor in VNDK v34 libstagefright_omx.so:
 // OmxStore(const sp<IOmx>& omx, const char* owner,
@@ -43,9 +49,9 @@ struct RawSp {
     void* ptr;
 };
 
-static void* getVBasePtr(void* obj) {
-    // In Itanium C++ ABI on AArch64, vbase_offset for first virtual base (IBase)
-    // is at vptr[-3] (offset -0x18 from vtable pointer).
+static void* getRefBasePtr(void* obj) {
+    // In Itanium C++ ABI on AArch64, vbase_offset for virtual base (android::RefBase)
+    // is stored at vptr[-3] (offset -0x18 from primary vtable pointer).
     const ssize_t* vptr = *reinterpret_cast<const ssize_t* const*>(obj);
     ssize_t vbase_off = vptr[-3];
     return reinterpret_cast<uint8_t*>(obj) + vbase_off;
@@ -61,16 +67,12 @@ int main() {
         return 1;
     }
 
-    // Increment RefBase strong count on Omx before wrapping in sp<IOmx> / sp<IBase>
-    void* omxBase = getVBasePtr(omx);
-    _ZNK7android7RefBase9incStrongEPKv(omxBase, omx);
-
+    _ZNK7android7RefBase9incStrongEPKv(getRefBasePtr(omx), omx);
     RawSp spOmx{omx};
-    RawSp spOmxBase{omxBase};
 
     std::string defaultName("default");
-    int st1 = _ZN7android8hardware7details25registerAsServiceInternalERKNS_2spINS_4hidl4base4V1_05IBaseEEERKNSt3__112basic_stringIcNSA_11char_traitsIcEENSA_9allocatorIcEEEE(
-        &spOmxBase, defaultName);
+    int st1 = _ZN7android8hardware5media3omx4V1_04IOmx17registerAsServiceERKNSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIcEEEE(
+        omx, defaultName);
     ALOGI("register IOmx/default status=%d", st1);
 
     void* storeMem = ::operator new(1024);
@@ -84,14 +86,12 @@ int main() {
         "default",
         searchDirs,
         xmlFiles,
-        "/data/vendor/media/media_codecs_profiling_results.xml");
+        "");
 
-    void* storeBase = getVBasePtr(storeMem);
-    _ZNK7android7RefBase9incStrongEPKv(storeBase, storeMem);
-    RawSp spStoreBase{storeBase};
+    _ZNK7android7RefBase9incStrongEPKv(getRefBasePtr(storeMem), storeMem);
 
-    int st2 = _ZN7android8hardware7details25registerAsServiceInternalERKNS_2spINS_4hidl4base4V1_05IBaseEEERKNSt3__112basic_stringIcNSA_11char_traitsIcEENSA_9allocatorIcEEEE(
-        &spStoreBase, defaultName);
+    int st2 = _ZN7android8hardware5media3omx4V1_09IOmxStore17registerAsServiceERKNSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIcEEEE(
+        storeMem, defaultName);
     ALOGI("register IOmxStore/default status=%d", st2);
 
     ALOGI("vendor.dolby.omx@1.0-service entering threadpool");

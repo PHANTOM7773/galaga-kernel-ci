@@ -78,7 +78,7 @@ jobs:
           CXXFLAGS=(
             --target=aarch64-linux-android34
             --sysroot="$PWD/sysroot_plat"
-            -std=gnu++17 -O2 -fPIC -Wall -Wno-unused-parameter -Wno-deprecated-declarations
+            -std=gnu++17 -fno-rtti -O2 -fPIC -Wall -Wno-unused-parameter -Wno-deprecated-declarations
             -D__ANDROID_VNDK__
             "${INCS[@]}"
           )
