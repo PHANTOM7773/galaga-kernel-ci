@@ -24,6 +24,7 @@ jobs:
           git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/logging system/logging
           git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/libbase system/libbase
           git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/media system/media
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/libhidl system/libhidl
 
       - name: Patch NDK libc++ ABI namespace (__ndk1 -> __1) & build stub libs
         run: |
@@ -74,6 +75,8 @@ jobs:
             -isystem "$PWD/aosp/system/logging/liblog/include"
             -isystem "$PWD/aosp/system/libbase/include"
             -isystem "$PWD/aosp/system/media/audio/include"
+            -isystem "$PWD/aosp/system/libhidl/base/include"
+            -isystem "$PWD/aosp/system/libhidl/transport/include"
           )
           CXXFLAGS=(
             --target=aarch64-linux-android34
@@ -106,6 +109,8 @@ jobs:
           # 3. Build vendor.dolby.omx@1.0-service
           "${CXX}" --target=aarch64-linux-android34 --sysroot="$PWD/sysroot_plat" \
             -std=gnu++17 -O2 -fPIE -pie -nostdlib++ \
+            -D__ANDROID_VNDK__ \
+            "${INCS[@]}" \
             -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all \
             "$PWD/dolby_omx/service.cpp" \
             "$PWD/stubs/android.hardware.media.omx@1.0.so" \
