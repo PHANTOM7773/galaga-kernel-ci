@@ -1,0 +1,114 @@
+name: Build Dolby OMX (arm64 VNDK v34)
+
+on:
+  push:
+    branches: [dolby-omx]
+  workflow_dispatch:
+
+jobs:
+  build-dolby-omx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Shallow clone AOSP android-14.0.0_r75 headers & SoftOMX sources
+        run: |
+          mkdir -p aosp
+          cd aosp
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/frameworks/av
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/frameworks/native
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/core
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/logging
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/libbase
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/media
+
+      - name: Patch NDK libc++ ABI namespace (__ndk1 -> __1) & build stub libs
+        run: |
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+          LLVM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64"
+          CXX="${LLVM}/bin/aarch64-linux-android34-clang++"
+          CC="${LLVM}/bin/aarch64-linux-android34-clang"
+
+          # Copy NDK sysroot so we can cleanly set libc++ ABI namespace to __1 (Android platform ABI)
+          cp -a "${LLVM}/sysroot" sysroot_plat
+          find sysroot_plat/usr/include/c++ -type f -exec sed -i 's/__ndk1/__1/g' {} +
+
+          mkdir -p stubs out
+          for lib in libutils libcutils liblog libbase libhidlbase libstagefright_foundation libstagefright_omx android.hardware.media.omx@1.0 libc++ libmedia_omx libvndksupport; do
+            "${CC}" --target=aarch64-linux-android34 --sysroot="$PWD/sysroot_plat" -shared -nostdlib -Wl,-soname,${lib}.so -x c /dev/null -o "stubs/${lib}.so"
+          done
+
+          # Check sizeof(SimpleSoftOMXComponent) == 0xb0 (176) to match odm libstagefright_soft_ac4dec.so
+          cat <<'EOF' > check_abi.cpp
+          #include <media/stagefright/omx/SimpleSoftOMXComponent.h>
+          static_assert(sizeof(android::SimpleSoftOMXComponent) == 0xb0, "SimpleSoftOMXComponent size must be 0xb0 (176)");
+          EOF
+
+          INCS=(
+            -isystem "$PWD/aosp/frameworks/av/media/libstagefright/omx/include"
+            -isystem "$PWD/aosp/frameworks/av/media/libstagefright/include"
+            -isystem "$PWD/aosp/frameworks/av/media/libstagefright/foundation/include"
+            -isystem "$PWD/aosp/frameworks/av/include"
+            -isystem "$PWD/aosp/frameworks/native/headers/media_plugin"
+            -isystem "$PWD/aosp/frameworks/native/headers/media_plugin/media/openmax"
+            -isystem "$PWD/aosp/frameworks/native/libs/binder/include"
+            -isystem "$PWD/aosp/frameworks/native/libs/ui/include"
+            -isystem "$PWD/aosp/frameworks/native/libs/nativebase/include"
+            -isystem "$PWD/aosp/frameworks/native/libs/arect/include"
+            -isystem "$PWD/aosp/frameworks/native/libs/nativewindow/include"
+            -isystem "$PWD/aosp/frameworks/native/libs/math/include"
+            -isystem "$PWD/aosp/system/core/libutils/include"
+            -isystem "$PWD/aosp/system/core/libcutils/include"
+            -isystem "$PWD/aosp/system/core/libsystem/include"
+            -isystem "$PWD/aosp/system/logging/liblog/include"
+            -isystem "$PWD/aosp/system/libbase/include"
+            -isystem "$PWD/aosp/system/media/audio/include"
+          )
+          CXXFLAGS=(
+            --target=aarch64-linux-android34
+            --sysroot="$PWD/sysroot_plat"
+            -std=c++17 -O2 -fPIC -Wall -Wno-unused-parameter -Wno-deprecated-declarations
+            -D__ANDROID_VNDK__
+            "${INCS[@]}"
+          )
+
+          "${CXX}" "${CXXFLAGS[@]}" -fsyntax-only check_abi.cpp
+
+          # 1. Build libstagefright_softomx.so
+          "${CXX}" "${CXXFLAGS[@]}" -shared -nostdlib++ \
+            -Wl,-soname,libstagefright_softomx.so \
+            -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all \
+            "$PWD/aosp/frameworks/av/media/libstagefright/omx/SoftOMXComponent.cpp" \
+            "$PWD/aosp/frameworks/av/media/libstagefright/omx/SimpleSoftOMXComponent.cpp" \
+            -L"$PWD/stubs" -lstagefright_foundation -lutils -lcutils -llog -lc++ -lc -lm -ldl \
+            -o "$PWD/out/libstagefright_softomx.so"
+
+          # 2. Build libstagefright_softomx_plugin.so
+          "${CXX}" "${CXXFLAGS[@]}" -shared -nostdlib++ \
+            -Wl,-soname,libstagefright_softomx_plugin.so \
+            -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all \
+            "$PWD/dolby_omx/SoftOMXPlugin.cpp" \
+            -L"$PWD/out" -lstagefright_softomx \
+            -L"$PWD/stubs" -lstagefright_foundation -lutils -lcutils -llog -lc++ -lc -lm -ldl \
+            -o "$PWD/out/libstagefright_softomx_plugin.so"
+
+          # 3. Build vendor.dolby.omx@1.0-service
+          "${CXX}" --target=aarch64-linux-android34 --sysroot="$PWD/sysroot_plat" \
+            -std=c++17 -O2 -fPIE -pie -nostdlib++ \
+            -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all \
+            "$PWD/dolby_omx/service.cpp" \
+            -L"$PWD/stubs" -lstagefright_omx -landroid.hardware.media.omx@1.0 -lhidlbase -lutils -lcutils -llog -lc++ -lc -lm -ldl \
+            -o "$PWD/out/vendor.dolby.omx@1.0-service"
+
+          "${LLVM}/bin/llvm-strip" --strip-unneeded "$PWD/out/libstagefright_softomx.so" "$PWD/out/libstagefright_softomx_plugin.so" "$PWD/out/vendor.dolby.omx@1.0-service"
+          "${LLVM}/bin/llvm-readelf" -d "$PWD/out/libstagefright_softomx.so" "$PWD/out/libstagefright_softomx_plugin.so" "$PWD/out/vendor.dolby.omx@1.0-service"
+          ls -lh "$PWD/out"
+
+      - name: Upload built Dolby OMX binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: dolby-omx-arm64
+          path: out/
