@@ -108,7 +108,8 @@ jobs:
             -std=gnu++17 -O2 -fPIE -pie -nostdlib++ \
             -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all \
             "$PWD/dolby_omx/service.cpp" \
-            -L"$PWD/stubs" -lstagefright_omx -landroid.hardware.media.omx@1.0 -lhidlbase -lutils -lcutils -llog -lc++ -lc -lm -ldl \
+            "$PWD/stubs/android.hardware.media.omx@1.0.so" \
+            -L"$PWD/stubs" -lstagefright_omx -lhidlbase -lutils -lcutils -llog -lc++ -lc -lm -ldl \
             -o "$PWD/out/vendor.dolby.omx@1.0-service"
 
           "${LLVM}/bin/llvm-strip" --strip-unneeded "$PWD/out/libstagefright_softomx.so" "$PWD/out/libstagefright_softomx_plugin.so" "$PWD/out/vendor.dolby.omx@1.0-service"
