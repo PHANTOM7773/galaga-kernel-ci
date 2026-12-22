@@ -18,12 +18,12 @@ jobs:
         run: |
           mkdir -p aosp
           cd aosp
-          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/frameworks/av
-          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/frameworks/native
-          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/core
-          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/logging
-          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/libbase
-          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/media
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/frameworks/av frameworks/av
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/frameworks/native frameworks/native
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/core system/core
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/logging system/logging
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/libbase system/libbase
+          git clone --depth 1 -b android-14.0.0_r75 https://android.googlesource.com/platform/system/media system/media
 
       - name: Patch NDK libc++ ABI namespace (__ndk1 -> __1) & build stub libs
         run: |
@@ -47,9 +47,17 @@ jobs:
           static_assert(sizeof(android::SimpleSoftOMXComponent) == 0xb0, "SimpleSoftOMXComponent size must be 0xb0 (176)");
           EOF
 
+          OMX_CPP=$(find "$PWD/aosp/frameworks/av" -name SimpleSoftOMXComponent.cpp | head -n1)
+          OMX_DIR=$(dirname "$OMX_CPP")
+          FOUNDATION_H=$(find "$PWD/aosp/frameworks/av" -path '*/media/stagefright/foundation/ADebug.h' | head -n1)
+          FOUNDATION_INC=$(dirname "$(dirname "$(dirname "$(dirname "$FOUNDATION_H")")")")
+          echo "OMX_DIR=$OMX_DIR FOUNDATION_INC=$FOUNDATION_INC"
+
           INCS=(
+            -isystem "$OMX_DIR/include"
             -isystem "$PWD/aosp/frameworks/av/media/libstagefright/omx/include"
             -isystem "$PWD/aosp/frameworks/av/media/libstagefright/include"
+            -isystem "$FOUNDATION_INC"
             -isystem "$PWD/aosp/frameworks/av/media/libstagefright/foundation/include"
             -isystem "$PWD/aosp/frameworks/av/include"
             -isystem "$PWD/aosp/frameworks/native/headers/media_plugin"
@@ -81,8 +89,8 @@ jobs:
           "${CXX}" "${CXXFLAGS[@]}" -shared -nostdlib++ \
             -Wl,-soname,libstagefright_softomx.so \
             -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all \
-            "$PWD/aosp/frameworks/av/media/libstagefright/omx/SoftOMXComponent.cpp" \
-            "$PWD/aosp/frameworks/av/media/libstagefright/omx/SimpleSoftOMXComponent.cpp" \
+            "$OMX_DIR/SoftOMXComponent.cpp" \
+            "$OMX_DIR/SimpleSoftOMXComponent.cpp" \
             -L"$PWD/stubs" -lstagefright_foundation -lutils -lcutils -llog -lc++ -lc -lm -ldl \
             -o "$PWD/out/libstagefright_softomx.so"
 

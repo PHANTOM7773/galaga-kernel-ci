@@ -11,25 +11,15 @@
 #define ALOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 namespace android {
-struct RefBase;
 namespace hardware {
 void configureRpcThreadpool(size_t maxThreads, bool callerWillJoin);
 void joinRpcThreadpool();
-namespace details {
-int registerAsServiceInternal(const void* spIBase, const std::string& name);
-}
-namespace media {
-namespace omx {
-namespace V1_0 {
-struct IOmx;
-namespace implementation {
-struct OmxStore;
 }
 }
-}
-}
-}
-}
+
+extern "C" int _ZN7android8hardware7details25registerAsServiceInternalERKNS_2spINS_4hidl4base4V1_05IBaseEEERKNSt3__112basic_stringIcNSA_11char_traitsIcEENSA_9allocatorIcEEEE(
+    const void* spIBase,
+    const std::string& name);
 
 extern "C" void* HIDL_FETCH_IOmx(const char* name);
 
@@ -79,7 +69,8 @@ int main() {
     RawSp spOmxBase{omxBase};
 
     std::string defaultName("default");
-    int st1 = android::hardware::details::registerAsServiceInternal(&spOmxBase, defaultName);
+    int st1 = _ZN7android8hardware7details25registerAsServiceInternalERKNS_2spINS_4hidl4base4V1_05IBaseEEERKNSt3__112basic_stringIcNSA_11char_traitsIcEENSA_9allocatorIcEEEE(
+        &spOmxBase, defaultName);
     ALOGI("register IOmx/default status=%d", st1);
 
     void* storeMem = ::operator new(1024);
@@ -99,7 +90,8 @@ int main() {
     _ZNK7android7RefBase9incStrongEPKv(storeBase, storeMem);
     RawSp spStoreBase{storeBase};
 
-    int st2 = android::hardware::details::registerAsServiceInternal(&spStoreBase, defaultName);
+    int st2 = _ZN7android8hardware7details25registerAsServiceInternalERKNS_2spINS_4hidl4base4V1_05IBaseEEERKNSt3__112basic_stringIcNSA_11char_traitsIcEENSA_9allocatorIcEEEE(
+        &spStoreBase, defaultName);
     ALOGI("register IOmxStore/default status=%d", st2);
 
     ALOGI("vendor.dolby.omx@1.0-service entering threadpool");
