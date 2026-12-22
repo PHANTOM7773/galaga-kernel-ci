@@ -155,6 +155,9 @@ OMX_ERRORTYPE SoftOMXPlugin::makeComponentInstance(
             } tbl;
             memset(&tbl, 0, sizeof(tbl));
             tbl.size = sizeof(tbl);
+            tbl.c0 = 0;
+            tbl.c1 = 0x23;
+            tbl.c2 = 0x47;
             tbl.id0 = 9;
             tbl.id1 = 10;
             tbl.id2 = 11;
