@@ -204,7 +204,7 @@ int main(int argc, char** argv) {
             int16_t* pcm_ch[8];
             int16_t* pcm_buf = (int16_t*)calloc(8 * 4096, sizeof(int16_t));
             for (int c = 0; c < 8; ++c) pcm_ch[c] = pcm_buf + c * 4096;
-            struct IoBuf { uint32_t a, b, c, d; void* p; uint64_t x; } io_buf{};
+            struct IoBuf { uint32_t a, b, c, d, e, f; void* p; uint64_t x; } io_buf{};
             io_buf.p = pcm_ch;
             struct Io {
                 IoBuf* out;
