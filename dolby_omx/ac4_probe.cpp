@@ -1,8 +1,10 @@
 #include <dlfcn.h>
+#include <link.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <OMX_Audio.h>
@@ -16,6 +18,107 @@ static volatile int g_state = 0;
 static volatile int g_port_disabled = 0;
 static volatile int g_port_enabled = 0;
 static volatile int g_port_changed = 0;
+static int g_trace_budget = 40;
+
+static uintptr_t g_ac4_base = 0;
+static int phdr_cb(struct dl_phdr_info* info, size_t, void*) {
+    if (info->dlpi_name && strstr(info->dlpi_name, "libstagefright_soft_ac4dec.so")) {
+        g_ac4_base = (uintptr_t)info->dlpi_addr;
+        return 1;
+    }
+    return 0;
+}
+
+typedef int (*DecFn)(void*, void*, void*, uint32_t*);
+typedef int (*TocFeedFn)(void*, void*, size_t, int);
+typedef int (*TocPresFn)(void*, void*);
+typedef int (*PsSelFn)(void*, void*, int*);
+typedef void* (*CchCtrlFn)(void*);
+typedef int (*MdVarFn)(void*, int, int, void*, void*);
+typedef uint64_t (*FrSetFn)(int, int, int);
+
+static DecFn orig_v2_dec;
+static TocFeedFn orig_toc_feed;
+static TocPresFn orig_toc_pres;
+static PsSelFn orig_ps_sel;
+static CchCtrlFn orig_cch_ctrl;
+static MdVarFn orig_md_var;
+static FrSetFn orig_fr_set;
+
+static int hook_v2_dec(void* d, void* o, void* c, uint32_t* ns) {
+    int r = orig_v2_dec(d, o, c, ns);
+    if (g_trace_budget > 0) {
+        g_trace_budget--;
+        printf("  [TRACE] dlb_ac4dec_v2_decode -> ret=%d nsamp=%u\n", r, ns ? *ns : 999);
+        fflush(stdout);
+    }
+    return r;
+}
+static int hook_toc_feed(void* t, void* b, size_t sz, int m) {
+    int r = orig_toc_feed(t, b, sz, m);
+    if (g_trace_budget > 0) {
+        g_trace_budget--;
+        printf("  [TRACE] ac4toc_reader_feed(sz=%zu, m=%d) -> ret=%d\n", sz, m, r);
+        fflush(stdout);
+    }
+    return r;
+}
+static int hook_toc_pres(void* t, void* info) {
+    int r = orig_toc_pres(t, info);
+    if (g_trace_budget > 0) {
+        g_trace_budget--;
+        printf("  [TRACE] ac4toc_get_pres_info -> ret=%d\n", r);
+        fflush(stdout);
+    }
+    return r;
+}
+static int hook_ps_sel(void* info, void* cfg, int* pid) {
+    int r = orig_ps_sel(info, cfg, pid);
+    if (g_trace_budget > 0) {
+        g_trace_budget--;
+        printf("  [TRACE] ps_select -> ret=%d pres_id=%d\n", r, pid ? *pid : -1);
+        fflush(stdout);
+    }
+    return r;
+}
+static void* hook_cch_ctrl(void* cch) {
+    void* p = orig_cch_ctrl(cch);
+    if (g_trace_budget > 0) {
+        g_trace_budget--;
+        uint32_t subf = p ? *((uint32_t*)p + 2) : 0xdead;
+        printf("  [TRACE] cch_get_control_data -> %p num_subframes=%u\n", p, subf);
+        fflush(stdout);
+    }
+    return p;
+}
+static int hook_md_var(void* m, int a, int b, void* c, void* d) {
+    int r = orig_md_var(m, a, b, c, d);
+    if (g_trace_budget > 0) {
+        g_trace_budget--;
+        printf("  [TRACE] md_get_buffer_var(t=%d, i=%d) -> ret=%d\n", a, b, r);
+        fflush(stdout);
+    }
+    return r;
+}
+static uint64_t hook_fr_set(int a, int b, int c) {
+    uint64_t r = orig_fr_set(a, b, c);
+    if (g_trace_budget > 0) {
+        g_trace_budget--;
+        printf("  [TRACE] get_frame_rate_setting(%d, %d, %d) -> %llu (hi=%u lo=%u)\n",
+               a, b, c, (unsigned long long)r, (uint32_t)(r >> 32), (uint32_t)r);
+        fflush(stdout);
+    }
+    return r;
+}
+
+template <typename T>
+static void hook_got(uintptr_t off, T hook_fn, T* orig_out) {
+    uintptr_t slot = g_ac4_base + off;
+    uintptr_t page = slot & ~(uintptr_t)0xFFF;
+    mprotect((void*)page, 4096, PROT_READ | PROT_WRITE);
+    *orig_out = *(T*)slot;
+    *(T*)slot = hook_fn;
+}
 
 static OMX_ERRORTYPE onEvent(OMX_HANDLETYPE, OMX_PTR, OMX_EVENTTYPE ev,
                              OMX_U32 d1, OMX_U32 d2, OMX_PTR) {
@@ -45,13 +148,9 @@ static OMX_ERRORTYPE onFillDone(OMX_HANDLETYPE, OMX_PTR, OMX_BUFFERHEADERTYPE* b
         int32_t v = pcm[i] < 0 ? -pcm[i] : pcm[i];
         if (v > peak) peak = v;
     }
-    printf("[FillDone #%d] len=%u ts=%lld flags=0x%x nonzero=%u/%u peak=%d s0..7=%d,%d,%d,%d,%d,%d,%d,%d\n",
+    printf("[FillDone #%d] len=%u ts=%lld flags=0x%x nonzero=%u/%u peak=%d\n",
            g_fill_done, buf->nFilledLen, (long long)buf->nTimeStamp, buf->nFlags,
-           nonzero, nsamp, peak,
-           nsamp > 0 ? pcm[0] : 0, nsamp > 1 ? pcm[1] : 0,
-           nsamp > 2 ? pcm[2] : 0, nsamp > 3 ? pcm[3] : 0,
-           nsamp > 4 ? pcm[4] : 0, nsamp > 5 ? pcm[5] : 0,
-           nsamp > 6 ? pcm[6] : 0, nsamp > 7 ? pcm[7] : 0);
+           nonzero, nsamp, peak);
     fflush(stdout);
     buf->nFilledLen = 0;
     buf->pAppPrivate = (OMX_PTR)1;
@@ -64,7 +163,6 @@ int main(int argc, char** argv) {
     if (!fp) { perror("fopen"); return 1; }
 
     void* h_plug = dlopen("/odm/lib64/libstagefright_softomx_plugin.so", RTLD_NOW | RTLD_GLOBAL);
-    if (!h_plug) { printf("dlopen plugin failed: %s\n", dlerror()); return 1; }
     typedef android::OMXPluginBase* (*CreateFn)();
     CreateFn createPlugin = (CreateFn)dlsym(h_plug, "createOMXPlugin");
     android::OMXPluginBase* plugin = createPlugin();
@@ -75,22 +173,30 @@ int main(int argc, char** argv) {
     printf("makeComponentInstance err=0x%x comp=%p\n", err, comp);
     if (err != OMX_ErrorNone || !comp) return 1;
 
+    dl_iterate_phdr(phdr_cb, nullptr);
+    printf("ac4dec base=0x%lx\n", (unsigned long)g_ac4_base);
+    if (g_ac4_base) {
+        hook_got(0x23cb38, hook_v2_dec, &orig_v2_dec);
+        hook_got(0x23d7b8, hook_toc_feed, &orig_toc_feed);
+        hook_got(0x23d7c0, hook_toc_pres, &orig_toc_pres);
+        hook_got(0x23d820, hook_ps_sel, &orig_ps_sel);
+        hook_got(0x23dfd0, hook_cch_ctrl, &orig_cch_ctrl);
+        hook_got(0x23d9c8, hook_md_var, &orig_md_var);
+        hook_got(0x23dbf0, hook_fr_set, &orig_fr_set);
+    }
+
     OMX_PARAM_PORTDEFINITIONTYPE inDef{}, outDef{};
     inDef.nSize = sizeof(inDef); inDef.nPortIndex = 0;
     outDef.nSize = sizeof(outDef); outDef.nPortIndex = 1;
     comp->GetParameter(comp, OMX_IndexParamPortDefinition, &inDef);
     comp->GetParameter(comp, OMX_IndexParamPortDefinition, &outDef);
-    printf("Port0 count=%u size=%u | Port1 count=%u size=%u\n",
-           inDef.nBufferCountActual, inDef.nBufferSize,
-           outDef.nBufferCountActual, outDef.nBufferSize);
 
     comp->SendCommand(comp, OMX_CommandStateSet, OMX_StateIdle, nullptr);
     OMX_BUFFERHEADERTYPE* inHdrs[8]{};
     OMX_BUFFERHEADERTYPE* outHdrs[8]{};
     uint8_t* outMem[8]{};
     for (uint32_t i = 0; i < inDef.nBufferCountActual && i < 8; ++i) {
-        uint8_t* p = (uint8_t*)malloc(inDef.nBufferSize);
-        comp->UseBuffer(comp, &inHdrs[i], 0, (OMX_PTR)1, inDef.nBufferSize, p);
+        comp->UseBuffer(comp, &inHdrs[i], 0, (OMX_PTR)1, inDef.nBufferSize, (uint8_t*)malloc(inDef.nBufferSize));
     }
     for (uint32_t i = 0; i < outDef.nBufferCountActual && i < 8; ++i) {
         outMem[i] = (uint8_t*)malloc(outDef.nBufferSize);
@@ -108,27 +214,18 @@ int main(int argc, char** argv) {
 
     uint32_t nframes = 0;
     fread(&nframes, 4, 1, fp);
-    printf("Feeding %u frames...\n", nframes);
     int reconf_handled = 0;
     for (uint32_t f = 0; f < nframes; ++f) {
         if (g_port_changed && !reconf_handled) {
             reconf_handled = 1;
-            printf("Handling PortSettingsChanged...\n");
             comp->SendCommand(comp, OMX_CommandPortDisable, 1, nullptr);
             usleep(50000);
             for (uint32_t i = 0; i < outDef.nBufferCountActual && i < 8; ++i) {
                 comp->FreeBuffer(comp, 1, outHdrs[i]);
                 free(outMem[i]);
-                outHdrs[i] = nullptr;
-                outMem[i] = nullptr;
             }
             for (int t = 0; t < 100 && !g_port_disabled; ++t) usleep(5000);
             comp->GetParameter(comp, OMX_IndexParamPortDefinition, &outDef);
-            OMX_AUDIO_PARAM_PCMMODETYPE pcm{};
-            pcm.nSize = sizeof(pcm); pcm.nPortIndex = 1;
-            comp->GetParameter(comp, OMX_IndexParamAudioPcm, &pcm);
-            printf("Reconfigured Port1: count=%u size=%u ch=%u sr=%u\n",
-                   outDef.nBufferCountActual, outDef.nBufferSize, pcm.nChannels, pcm.nSamplingRate);
             comp->SendCommand(comp, OMX_CommandPortEnable, 1, nullptr);
             for (uint32_t i = 0; i < outDef.nBufferCountActual && i < 8; ++i) {
                 outMem[i] = (uint8_t*)malloc(outDef.nBufferSize);
@@ -154,7 +251,6 @@ int main(int argc, char** argv) {
         if (idx < 0) {
             fseek(fp, -4, SEEK_CUR);
             if (g_port_changed && !reconf_handled) { --f; continue; }
-            printf("Timeout waiting for input buffer at frame %u\n", f);
             break;
         }
         fread(inHdrs[idx]->pBuffer, 1, sz, fp);
@@ -175,66 +271,6 @@ int main(int argc, char** argv) {
     usleep(300000);
     printf("DONE OMX: empty_done=%d fill_done=%d port_changed=%d\n",
            g_empty_done, g_fill_done, g_port_changed);
-    fflush(stdout);
-
-    // Direct ac4dec_wrapper_* probe on the exact same frames
-    rewind(fp);
-    fread(&nframes, 4, 1, fp);
-    void* h_ac4 = dlopen("/odm/lib64/libstagefright_soft_ac4dec.so", RTLD_NOW);
-    if (h_ac4) {
-        typedef int (*WQMemFn)(void*, void*);
-        typedef int (*WOpenFn)(void*, void*);
-        typedef int (*WAddFn)(void*, const void*, uint32_t, int64_t, size_t*, int*);
-        typedef int (*WDecFn)(void*, void*);
-        auto wqmem = (WQMemFn)dlsym(h_ac4, "ac4dec_wrapper_query_memory");
-        auto wopen = (WOpenFn)dlsym(h_ac4, "ac4dec_wrapper_open");
-        auto wadd = (WAddFn)dlsym(h_ac4, "ac4dec_wrapper_addbytes");
-        auto wdec = (WDecFn)dlsym(h_ac4, "ac4dec_wrapper_decode");
-
-        uint32_t wcfg[4]{4, 1, 0, 0};  // ch=4, input_format=1 (raw)
-        size_t wmem[4]{};
-        int rq = wqmem(wcfg, wmem);
-        printf("wrap query=%d mem=(%zu, %zu)\n", rq, wmem[0], wmem[1]);
-        void* handle = memalign(64, wmem[0] + 4096);
-        memset(handle, 0, wmem[0] + 4096);
-        int ro = wopen(wcfg, handle);
-        printf("wrap open=%d handle=%p\n", ro, handle);
-        fflush(stdout);
-        if (ro == 0) {
-            int16_t* pcm_ch[8];
-            int16_t* pcm_buf = (int16_t*)calloc(8 * 4096, sizeof(int16_t));
-            for (int c = 0; c < 8; ++c) pcm_ch[c] = pcm_buf + c * 4096;
-            struct IoBuf { uint32_t a, b, c, d, e, f; void* p; uint64_t x; } io_buf{};
-            io_buf.p = pcm_ch;
-            struct Io {
-                IoBuf* out;
-                int64_t ts;
-                uint32_t ch;
-                uint32_t nsamp;
-                uint64_t sr;
-            } io{};
-            io.out = &io_buf;
-            for (uint32_t f = 0; f < 15 && f < nframes; ++f) {
-                uint32_t sz = 0;
-                if (fread(&sz, 4, 1, fp) != 1 || sz > 4096) break;
-                uint8_t ibuf[4096];
-                fread(ibuf, 1, sz, fp);
-                size_t consumed = 0;
-                int ready = 0;
-                int ra = wadd(handle, ibuf, sz, (int64_t)f * 21333, &consumed, &ready);
-                int rd = ready ? wdec(handle, &io) : -99;
-                int nonzero = 0, peak = 0;
-                for (uint32_t i = 0; i < io.nsamp && i < 4096; ++i) {
-                    if (pcm_ch[0][i] != 0) nonzero++;
-                    int v = pcm_ch[0][i] < 0 ? -pcm_ch[0][i] : pcm_ch[0][i];
-                    if (v > peak) peak = v;
-                }
-                printf("  wrap f%u (sz=%u): add=(%d cons=%zu rdy=%d) dec=%d ch=%u nsamp=%u sr=%llu nz=%d peak=%d\n",
-                       f, sz, ra, consumed, ready, rd, io.ch, io.nsamp, (unsigned long long)io.sr, nonzero, peak);
-                fflush(stdout);
-            }
-        }
-    }
     fclose(fp);
     return 0;
 }
