@@ -173,8 +173,69 @@ int main(int argc, char** argv) {
         }
     }
     usleep(300000);
-    printf("DONE: empty_done=%d fill_done=%d port_changed=%d\n",
+    printf("DONE OMX: empty_done=%d fill_done=%d port_changed=%d\n",
            g_empty_done, g_fill_done, g_port_changed);
+
+    // Direct dlb_ac4dec_v2_* probe on the exact same frames
+    rewind(fp);
+    fread(&nframes, 4, 1, fp);
+    void* h_ac4 = dlopen("/odm/lib64/libstagefright_soft_ac4dec.so", RTLD_NOW);
+    if (h_ac4) {
+        typedef int (*QueryMemFn)(void*, void*);
+        typedef int (*OpenFn)(void*, void*, void*);
+        typedef void (*FeedFn)(void*, void*, int);
+        typedef int (*DecFn)(void*, void*, void*, uint32_t*);
+        typedef int (*SetModeFn)(void*, int);
+        typedef int (*SetIdxFn)(void*, const int*);
+        typedef int (*SetOutCfgFn)(void*, int);
+        typedef int (*GetInfoFn)(void*, void*);
+        auto qmem = (QueryMemFn)dlsym(h_ac4, "dlb_ac4dec_v2_query_mem");
+        auto openf = (OpenFn)dlsym(h_ac4, "dlb_ac4dec_v2_open");
+        auto feedf = (FeedFn)dlsym(h_ac4, "dlb_ac4dec_v2_feed");
+        auto decf = (DecFn)dlsym(h_ac4, "dlb_ac4dec_v2_decode");
+        auto setm = (SetModeFn)dlsym(h_ac4, "dlb_ac4dec_v2_presentation_selection_set_mode");
+        auto seti = (SetIdxFn)dlsym(h_ac4, "dlb_ac4dec_v2_presentation_selection_set_index");
+        auto setoc = (SetOutCfgFn)dlsym(h_ac4, "dlb_ac4dec_v2_dec_set_output_channel_config");
+        auto ginfo = (GetInfoFn)dlsym(h_ac4, "dlb_ac4dec_v2_get_stream_info");
+
+        uint32_t cfg[16]{};
+        cfg[0] = 1; cfg[1] = 767; cfg[2] = 2; cfg[3] = 48000; cfg[4] = 0xf4240; cfg[5] = 1;
+        uint32_t meminfo[16]{};
+        int rq = qmem(cfg, meminfo);
+        void* smem = calloc(1, meminfo[0] + 4096);
+        void* dmem = calloc(1, meminfo[1] + 4096);
+        int ro = openf(cfg, smem, dmem);
+        void* dec = *(void**)cfg;
+        printf("v2 query=%d mem=(%u,%u) open=%d dec=%p\n", rq, meminfo[0], meminfo[1], ro, dec);
+        if (dec) {
+            int idx_arr[4] = {0, -1, 0, 0};
+            setm(dec, 0);
+            seti(dec, idx_arr);
+            setoc(dec, 0x200);
+            int16_t* pcm_ch[8];
+            int16_t* pcm_buf = (int16_t*)calloc(8 * 4096, sizeof(int16_t));
+            for (int c = 0; c < 8; ++c) pcm_ch[c] = pcm_buf + c * 4096;
+            struct { uint32_t a; uint32_t b; uint32_t c; uint32_t d; void* p; uint64_t x; } out_desc{};
+            out_desc.a = 2;
+            out_desc.d = 2;
+            out_desc.p = pcm_ch;
+            for (uint32_t f = 0; f < 10 && f < nframes; ++f) {
+                uint32_t sz = 0;
+                if (fread(&sz, 4, 1, fp) != 1 || sz > 4096) break;
+                uint8_t ibuf[4096];
+                fread(ibuf, 1, sz, fp);
+                struct { void* ptr; uint32_t sz; uint32_t pad; } in_desc{ibuf, sz, 0};
+                feedf(dec, &in_desc, 0);
+                uint32_t nsamp = 0;
+                int rd = decf(dec, &out_desc, pcm_ch, &nsamp);
+                uint32_t sinfo[8]{};
+                int ri = ginfo ? ginfo(dec, sinfo) : -1;
+                printf("  v2 frame %u (sz=%u): dec=%d nsamp=%u info=(%d: %u,%u,%u,%u) s0..3=%d,%d,%d,%d\n",
+                       f, sz, rd, nsamp, ri, sinfo[0], sinfo[1], sinfo[2], sinfo[3],
+                       pcm_ch[0][0], pcm_ch[0][1], pcm_ch[0][2], pcm_ch[0][3]);
+            }
+        }
+    }
     fclose(fp);
     return 0;
 }
