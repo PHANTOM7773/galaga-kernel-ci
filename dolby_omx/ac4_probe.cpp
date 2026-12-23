@@ -58,8 +58,8 @@ int main(int argc, char** argv) {
     void* h_plug = dlopen("/odm/lib64/libstagefright_softomx_plugin.so", RTLD_NOW | RTLD_GLOBAL);
     if (!h_plug) { printf("dlopen plugin failed: %s\n", dlerror()); return 1; }
     typedef android::OMXPluginBase* (*CreateFn)();
-    CreateFn createPlugin = (CreateFn)dlsym(h_plug, "createSoftOMXPlugin");
-    if (!createPlugin) { printf("dlsym createSoftOMXPlugin failed\n"); return 1; }
+    CreateFn createPlugin = (CreateFn)dlsym(h_plug, "createOMXPlugin");
+    if (!createPlugin) { printf("dlsym createOMXPlugin failed\n"); return 1; }
     android::OMXPluginBase* plugin = createPlugin();
 
     OMX_CALLBACKTYPE cbs = {onEvent, onEmptyDone, onFillDone};
