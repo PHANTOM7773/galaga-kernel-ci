@@ -177,79 +177,60 @@ int main(int argc, char** argv) {
            g_empty_done, g_fill_done, g_port_changed);
     fflush(stdout);
 
-    // Direct dlb_ac4dec_v2_* probe on the exact same frames
+    // Direct ac4dec_wrapper_* probe on the exact same frames
     rewind(fp);
     fread(&nframes, 4, 1, fp);
     void* h_ac4 = dlopen("/odm/lib64/libstagefright_soft_ac4dec.so", RTLD_NOW);
     if (h_ac4) {
-        typedef int (*QueryMemFn)(void*, void*);
-        typedef int (*OpenFn)(void*, void*, void*);
-        typedef void (*FeedFn)(void*, void*, int);
-        typedef int (*DecFn)(void*, void*, void*, uint32_t*);
-        typedef int (*SetModeFn)(void*, int);
-        typedef int (*SetIdxFn)(void*, const int*);
-        typedef int (*SetOutCfgFn)(void*, int);
-        typedef int (*GetInfoFn)(void*, void*);
-        auto qmem = (QueryMemFn)dlsym(h_ac4, "dlb_ac4dec_v2_query_mem");
-        auto openf = (OpenFn)dlsym(h_ac4, "dlb_ac4dec_v2_open");
-        auto feedf = (FeedFn)dlsym(h_ac4, "dlb_ac4dec_v2_feed");
-        auto decf = (DecFn)dlsym(h_ac4, "dlb_ac4dec_v2_decode");
-        auto setm = (SetModeFn)dlsym(h_ac4, "dlb_ac4dec_v2_presentation_selection_set_mode");
-        auto seti = (SetIdxFn)dlsym(h_ac4, "dlb_ac4dec_v2_presentation_selection_set_index");
-        auto setoc = (SetOutCfgFn)dlsym(h_ac4, "dlb_ac4dec_v2_dec_set_output_channel_config");
-        auto ginfo = (GetInfoFn)dlsym(h_ac4, "dlb_ac4dec_v2_get_stream_info");
+        typedef int (*WQMemFn)(void*, void*);
+        typedef int (*WOpenFn)(void*, void*);
+        typedef int (*WAddFn)(void*, const void*, uint32_t, int64_t, size_t*, int*);
+        typedef int (*WDecFn)(void*, void*);
+        auto wqmem = (WQMemFn)dlsym(h_ac4, "ac4dec_wrapper_query_memory");
+        auto wopen = (WOpenFn)dlsym(h_ac4, "ac4dec_wrapper_open");
+        auto wadd = (WAddFn)dlsym(h_ac4, "ac4dec_wrapper_addbytes");
+        auto wdec = (WDecFn)dlsym(h_ac4, "ac4dec_wrapper_decode");
 
-        struct V2Cfg {
-            uint64_t f0;  // query_mem: (1, 767); open: overwritten with dec handle!
-            uint32_t f8;  // 1
-            uint32_t fc;  // 0
-            uint64_t f10; // 1000000
-            uint32_t f18; // 1
-            uint32_t pad[9];
-        } cfg{};
-        cfg.f0 = 1ULL | (767ULL << 32);
-        cfg.f8 = 1;
-        cfg.f10 = 1000000;
-        cfg.f18 = 1;
-        size_t meminfo[4]{};
-        int rq = qmem(&cfg, meminfo);
-        printf("v2 query=%d mem=(%zu, %zu)\n", rq, meminfo[0], meminfo[1]);
+        uint32_t wcfg[4]{4, 1, 0, 0};  // ch=4, input_format=1 (raw)
+        size_t wmem[4]{};
+        int rq = wqmem(wcfg, wmem);
+        printf("wrap query=%d mem=(%zu, %zu)\n", rq, wmem[0], wmem[1]);
+        void* handle = memalign(64, wmem[0] + 4096);
+        memset(handle, 0, wmem[0] + 4096);
+        int ro = wopen(wcfg, handle);
+        printf("wrap open=%d handle=%p\n", ro, handle);
         fflush(stdout);
-        void* smem = memalign(64, meminfo[0] + 4096);
-        void* dmem = memalign(64, meminfo[1] + 4096);
-        memset(smem, 0, meminfo[0] + 4096);
-        memset(dmem, 0, meminfo[1] + 4096);
-        int ro = openf(&cfg, smem, dmem);
-        void* dec = (void*)cfg.f0;
-        printf("v2 open=%d dec=%p\n", ro, dec);
-        fflush(stdout);
-        if (ro == 0 && dec) {
-            int idx_arr[4] = {0, -1, 0, 0};
-            setm(dec, 0);
-            seti(dec, idx_arr);
-            setoc(dec, 0x200);
+        if (ro == 0) {
             int16_t* pcm_ch[8];
             int16_t* pcm_buf = (int16_t*)calloc(8 * 4096, sizeof(int16_t));
             for (int c = 0; c < 8; ++c) pcm_ch[c] = pcm_buf + c * 4096;
-            struct OutDesc { uint32_t nch; uint32_t pad; uint64_t a; uint32_t b; uint32_t c; int16_t** ch; uint64_t x; } out_desc{};
-            out_desc.nch = 2;
-            out_desc.b = 4;  // bit depth enum? try 4 = 16bit (from ac4dec_wrapper_decode: w12=4 -> step 2 bytes)
-            out_desc.c = 2;
-            out_desc.ch = pcm_ch;
-            for (uint32_t f = 0; f < 10 && f < nframes; ++f) {
+            struct IoBuf { uint32_t a, b, c, d; void* p; uint64_t x; } io_buf{};
+            io_buf.p = pcm_ch;
+            struct Io {
+                IoBuf* out;
+                int64_t ts;
+                uint32_t ch;
+                uint32_t nsamp;
+                uint64_t sr;
+            } io{};
+            io.out = &io_buf;
+            for (uint32_t f = 0; f < 15 && f < nframes; ++f) {
                 uint32_t sz = 0;
                 if (fread(&sz, 4, 1, fp) != 1 || sz > 4096) break;
                 uint8_t ibuf[4096];
                 fread(ibuf, 1, sz, fp);
-                struct InDesc { void* ptr; uint32_t sz; uint32_t pad; } in_desc{ibuf, sz, 0};
-                feedf(dec, &in_desc, 0);
-                uint32_t nsamp = 0;
-                int rd = decf(dec, &out_desc, pcm_ch, &nsamp);
-                uint32_t sinfo[8]{};
-                int ri = ginfo ? ginfo(dec, sinfo) : -1;
-                printf("  v2 frame %u (sz=%u): dec=%d nsamp=%u info=(%d: %u,%u,%u,%u) s0..3=%d,%d,%d,%d\n",
-                       f, sz, rd, nsamp, ri, sinfo[0], sinfo[1], sinfo[2], sinfo[3],
-                       pcm_ch[0][0], pcm_ch[0][1], pcm_ch[0][2], pcm_ch[0][3]);
+                size_t consumed = 0;
+                int ready = 0;
+                int ra = wadd(handle, ibuf, sz, (int64_t)f * 21333, &consumed, &ready);
+                int rd = ready ? wdec(handle, &io) : -99;
+                int nonzero = 0, peak = 0;
+                for (uint32_t i = 0; i < io.nsamp && i < 4096; ++i) {
+                    if (pcm_ch[0][i] != 0) nonzero++;
+                    int v = pcm_ch[0][i] < 0 ? -pcm_ch[0][i] : pcm_ch[0][i];
+                    if (v > peak) peak = v;
+                }
+                printf("  wrap f%u (sz=%u): add=(%d cons=%zu rdy=%d) dec=%d ch=%u nsamp=%u sr=%llu nz=%d peak=%d\n",
+                       f, sz, ra, consumed, ready, rd, io.ch, io.nsamp, (unsigned long long)io.sr, nonzero, peak);
                 fflush(stdout);
             }
         }
