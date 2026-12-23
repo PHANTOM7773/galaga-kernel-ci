@@ -246,9 +246,23 @@ void function_b(int /*n_env*/, int /*n_sb*/, int /*n_qmf*/,
                 const int * /*sine_flags*/, int * /*start_env*/) {
 }
 
-// AC4DEC_cch_add_data optional seamless-config hook (Dolby sets config_change=0 when null)
+// AC4DEC_cch_add_data frame/subframe control hook.
+// On frame 0, caller initializes out3[1]=0 and branches `cbz out3[1], zero_subframes`
+// when function_c returns 0 without populating out3, leaving num_subframes=0.
 __attribute__((visibility("default")))
-int function_c() {
+int function_c(
+        int /*slot_f60*/, int /*n_substreams*/, int /*n_substreams_prev*/,
+        int n_subframes, int /*prev_factor*/, int /*cur_factor*/,
+        int * /*p_state*/, int * /*p_v210*/, int *p_v214,
+        int * /*p_v20c*/, int * /*p_slot58*/, int *p_out3) {
+    if (p_v214) {
+        *p_v214 = 1;
+    }
+    if (p_out3) {
+        p_out3[0] = 0;
+        p_out3[1] = (n_subframes > 0) ? n_subframes : 1;
+        p_out3[2] = 0;
+    }
     return 0;
 }
 
