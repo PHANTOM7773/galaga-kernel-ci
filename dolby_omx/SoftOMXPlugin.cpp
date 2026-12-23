@@ -13,6 +13,7 @@
 #include <media/stagefright/foundation/AString.h>
 
 #include <dlfcn.h>
+#include <math.h>
 #include <string.h>
 
 namespace android {
@@ -227,3 +228,28 @@ OMX_ERRORTYPE SoftOMXPlugin::getRolesOfComponent(
 }
 
 }  // namespace android
+
+extern "C" {
+
+// Q10 fixed-point octaves helper for AC4DEC_update_subband_groups: round(1024 * log2(k_stop / k_start))
+__attribute__((visibility("default")))
+int32_t function_a(uint32_t k_start, uint32_t k_stop) {
+    if (k_start == 0 || k_stop <= k_start) {
+        return 0;
+    }
+    return (int32_t)llround(1024.0 * log2((double)k_stop / (double)k_start));
+}
+
+// AC4DEC_calc_sine_start_envelopes optional hook (Dolby returns cleanly when null)
+__attribute__((visibility("default")))
+void function_b(int /*n_env*/, int /*n_sb*/, int /*n_qmf*/,
+                const int * /*sine_flags*/, int * /*start_env*/) {
+}
+
+// AC4DEC_cch_add_data optional seamless-config hook (Dolby sets config_change=0 when null)
+__attribute__((visibility("default")))
+int function_c() {
+    return 0;
+}
+
+}  // extern "C"
