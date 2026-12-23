@@ -115,6 +115,7 @@ int main(int argc, char** argv) {
             reconf_handled = 1;
             printf("Handling PortSettingsChanged...\n");
             comp->SendCommand(comp, OMX_CommandPortDisable, 1, nullptr);
+            usleep(50000);
             for (uint32_t i = 0; i < outDef.nBufferCountActual && i < 8; ++i) {
                 comp->FreeBuffer(comp, 1, outHdrs[i]);
                 free(outMem[i]);
