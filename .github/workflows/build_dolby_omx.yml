@@ -117,7 +117,17 @@ jobs:
             -L"$PWD/stubs" -lstagefright_omx -lhidlbase -lutils -lcutils -llog -lc++ -lc -lm -ldl \
             -o "$PWD/out/vendor.dolby.omx@1.0-service"
 
-          "${LLVM}/bin/llvm-strip" --strip-unneeded "$PWD/out/libstagefright_softomx.so" "$PWD/out/libstagefright_softomx_plugin.so" "$PWD/out/vendor.dolby.omx@1.0-service"
+          # 4. Build ac4_probe diagnostic CLI
+          "${CXX}" --target=aarch64-linux-android34 --sysroot="$PWD/sysroot_plat" \
+            -std=gnu++17 -fno-rtti -O2 -fPIE -pie -nostdlib++ \
+            -D__ANDROID_VNDK__ \
+            "${INCS[@]}" \
+            -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all \
+            "$PWD/dolby_omx/ac4_probe.cpp" \
+            -L"$PWD/stubs" -lutils -lcutils -llog -lc++ -lc -lm -ldl \
+            -o "$PWD/out/ac4_probe"
+
+          "${LLVM}/bin/llvm-strip" --strip-unneeded "$PWD/out/libstagefright_softomx.so" "$PWD/out/libstagefright_softomx_plugin.so" "$PWD/out/vendor.dolby.omx@1.0-service" "$PWD/out/ac4_probe"
           "${LLVM}/bin/llvm-readelf" -d "$PWD/out/libstagefright_softomx.so" "$PWD/out/libstagefright_softomx_plugin.so" "$PWD/out/vendor.dolby.omx@1.0-service"
           ls -lh "$PWD/out"
 
