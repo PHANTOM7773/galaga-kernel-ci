@@ -8,7 +8,7 @@
 #include <OMX_Audio.h>
 #include <OMX_Component.h>
 #include <OMX_Core.h>
-#include <media/stagefright/omx/OMXPluginBase.h>
+#include <media/hardware/OMXPluginBase.h>
 
 static int g_empty_done = 0;
 static int g_fill_done = 0;
