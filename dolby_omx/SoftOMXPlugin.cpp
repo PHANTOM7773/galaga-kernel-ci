@@ -141,7 +141,7 @@ OMX_ERRORTYPE SoftOMXPlugin::makeComponentInstance(
                 4, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 4
             };
             static const int32_t kMddMaxInstances[21] = {
-                1, 1, 6, 6, 6, 6, 6, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 6, 1, 1, 1
+                1, 1, 11, 11, 11, 6, 6, 1, 3, 1, 1, 2, 2, 1, 1, 1, 1, 11, 1, 1, 1
             };
             struct __attribute__((packed)) Ac4TablesParam {
                 uint32_t size;
