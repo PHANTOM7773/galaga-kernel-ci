@@ -57,18 +57,6 @@ static int hook_v2_dec(void* d, void* o, void* c, uint32_t* ns) {
     }
     return r;
 }
-static int hook_v2_ch_cfg(void* d, int cfg) {
-    int r = orig_v2_ch_cfg(d, cfg);
-    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
-    return r;
-}
-static int hook_dec_ch_cfg(void* d, int cfg) {
-    int r = orig_dec_ch_cfg(d, cfg);
-    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
-    return r;
-}
 static int hook_toc_feed(void* t, void* b, size_t sz, int m) {
     int r = orig_toc_feed(t, b, sz, m);
     if (g_trace_budget > 0) {
@@ -76,18 +64,6 @@ static int hook_toc_feed(void* t, void* b, size_t sz, int m) {
         printf("  [TRACE] ac4toc_reader_feed(sz=%zu, m=%d) -> ret=%d\n", sz, m, r);
         fflush(stdout);
     }
-    return r;
-}
-static int hook_v2_ch_cfg(void* d, int cfg) {
-    int r = orig_v2_ch_cfg(d, cfg);
-    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
-    return r;
-}
-static int hook_dec_ch_cfg(void* d, int cfg) {
-    int r = orig_dec_ch_cfg(d, cfg);
-    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
     return r;
 }
 static int hook_toc_pres(void* t, void* info) {
@@ -99,18 +75,6 @@ static int hook_toc_pres(void* t, void* info) {
     }
     return r;
 }
-static int hook_v2_ch_cfg(void* d, int cfg) {
-    int r = orig_v2_ch_cfg(d, cfg);
-    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
-    return r;
-}
-static int hook_dec_ch_cfg(void* d, int cfg) {
-    int r = orig_dec_ch_cfg(d, cfg);
-    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
-    return r;
-}
 static int hook_ps_sel(void* info, void* cfg, int* pid) {
     int r = orig_ps_sel(info, cfg, pid);
     if (g_trace_budget > 0) {
@@ -118,18 +82,6 @@ static int hook_ps_sel(void* info, void* cfg, int* pid) {
         printf("  [TRACE] ps_select -> ret=%d pres_id=%d\n", r, pid ? *pid : -1);
         fflush(stdout);
     }
-    return r;
-}
-static int hook_v2_ch_cfg(void* d, int cfg) {
-    int r = orig_v2_ch_cfg(d, cfg);
-    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
-    return r;
-}
-static int hook_dec_ch_cfg(void* d, int cfg) {
-    int r = orig_dec_ch_cfg(d, cfg);
-    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
     return r;
 }
 static void* hook_cch_ctrl(void* cch) {
@@ -151,18 +103,6 @@ static int hook_md_var(void* m, int a, int b, void* c, void* d) {
     }
     return r;
 }
-static int hook_v2_ch_cfg(void* d, int cfg) {
-    int r = orig_v2_ch_cfg(d, cfg);
-    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
-    return r;
-}
-static int hook_dec_ch_cfg(void* d, int cfg) {
-    int r = orig_dec_ch_cfg(d, cfg);
-    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
-    fflush(stdout);
-    return r;
-}
 static __uint128_t hook_fr_set(int a, int b, int c) {
     __uint128_t r = orig_fr_set(a, b, c);
     uint64_t r0 = (uint64_t)r;
@@ -176,6 +116,7 @@ static __uint128_t hook_fr_set(int a, int b, int c) {
     }
     return r;
 }
+
 static int hook_v2_ch_cfg(void* d, int cfg) {
     int r = orig_v2_ch_cfg(d, cfg);
     printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
