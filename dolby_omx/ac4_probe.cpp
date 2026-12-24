@@ -18,7 +18,7 @@ static volatile int g_state = 0;
 static volatile int g_port_disabled = 0;
 static volatile int g_port_enabled = 0;
 static volatile int g_port_changed = 0;
-static int g_trace_budget = 40;
+static int g_trace_budget = 200;
 
 static uintptr_t g_ac4_base = 0;
 static int phdr_cb(struct dl_phdr_info* info, size_t, void*) {
@@ -36,6 +36,7 @@ typedef int (*PsSelFn)(void*, void*, int*);
 typedef void* (*CchCtrlFn)(void*);
 typedef int (*MdVarFn)(void*, int, int, void*, void*);
 typedef __uint128_t (*FrSetFn)(int, int, int);
+typedef int (*SetChCfgFn)(void*, int);
 
 static DecFn orig_v2_dec;
 static TocFeedFn orig_toc_feed;
@@ -44,6 +45,8 @@ static PsSelFn orig_ps_sel;
 static CchCtrlFn orig_cch_ctrl;
 static MdVarFn orig_md_var;
 static FrSetFn orig_fr_set;
+static SetChCfgFn orig_v2_ch_cfg;
+static SetChCfgFn orig_dec_ch_cfg;
 
 static int hook_v2_dec(void* d, void* o, void* c, uint32_t* ns) {
     int r = orig_v2_dec(d, o, c, ns);
@@ -52,6 +55,18 @@ static int hook_v2_dec(void* d, void* o, void* c, uint32_t* ns) {
         printf("  [TRACE] dlb_ac4dec_v2_decode -> ret=%d nsamp=%u\n", r, ns ? *ns : 999);
         fflush(stdout);
     }
+    return r;
+}
+static int hook_v2_ch_cfg(void* d, int cfg) {
+    int r = orig_v2_ch_cfg(d, cfg);
+    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
+static int hook_dec_ch_cfg(void* d, int cfg) {
+    int r = orig_dec_ch_cfg(d, cfg);
+    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
     return r;
 }
 static int hook_toc_feed(void* t, void* b, size_t sz, int m) {
@@ -63,6 +78,18 @@ static int hook_toc_feed(void* t, void* b, size_t sz, int m) {
     }
     return r;
 }
+static int hook_v2_ch_cfg(void* d, int cfg) {
+    int r = orig_v2_ch_cfg(d, cfg);
+    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
+static int hook_dec_ch_cfg(void* d, int cfg) {
+    int r = orig_dec_ch_cfg(d, cfg);
+    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
 static int hook_toc_pres(void* t, void* info) {
     int r = orig_toc_pres(t, info);
     if (g_trace_budget > 0) {
@@ -72,6 +99,18 @@ static int hook_toc_pres(void* t, void* info) {
     }
     return r;
 }
+static int hook_v2_ch_cfg(void* d, int cfg) {
+    int r = orig_v2_ch_cfg(d, cfg);
+    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
+static int hook_dec_ch_cfg(void* d, int cfg) {
+    int r = orig_dec_ch_cfg(d, cfg);
+    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
 static int hook_ps_sel(void* info, void* cfg, int* pid) {
     int r = orig_ps_sel(info, cfg, pid);
     if (g_trace_budget > 0) {
@@ -79,6 +118,18 @@ static int hook_ps_sel(void* info, void* cfg, int* pid) {
         printf("  [TRACE] ps_select -> ret=%d pres_id=%d\n", r, pid ? *pid : -1);
         fflush(stdout);
     }
+    return r;
+}
+static int hook_v2_ch_cfg(void* d, int cfg) {
+    int r = orig_v2_ch_cfg(d, cfg);
+    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
+static int hook_dec_ch_cfg(void* d, int cfg) {
+    int r = orig_dec_ch_cfg(d, cfg);
+    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
     return r;
 }
 static void* hook_cch_ctrl(void* cch) {
@@ -100,6 +151,18 @@ static int hook_md_var(void* m, int a, int b, void* c, void* d) {
     }
     return r;
 }
+static int hook_v2_ch_cfg(void* d, int cfg) {
+    int r = orig_v2_ch_cfg(d, cfg);
+    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
+static int hook_dec_ch_cfg(void* d, int cfg) {
+    int r = orig_dec_ch_cfg(d, cfg);
+    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
 static __uint128_t hook_fr_set(int a, int b, int c) {
     __uint128_t r = orig_fr_set(a, b, c);
     uint64_t r0 = (uint64_t)r;
@@ -111,6 +174,18 @@ static __uint128_t hook_fr_set(int a, int b, int c) {
                (uint32_t)r1, (uint32_t)(r1 >> 32));
         fflush(stdout);
     }
+    return r;
+}
+static int hook_v2_ch_cfg(void* d, int cfg) {
+    int r = orig_v2_ch_cfg(d, cfg);
+    printf("  [TRACE] v2_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
+    return r;
+}
+static int hook_dec_ch_cfg(void* d, int cfg) {
+    int r = orig_dec_ch_cfg(d, cfg);
+    printf("  [TRACE] decoder_set_output_channel_config(0x%x) -> ret=%d\n", cfg, r);
+    fflush(stdout);
     return r;
 }
 
@@ -186,6 +261,31 @@ int main(int argc, char** argv) {
         hook_got(0x23dfd0, hook_cch_ctrl, &orig_cch_ctrl);
         hook_got(0x23d9c8, hook_md_var, &orig_md_var);
         hook_got(0x23dbf0, hook_fr_set, &orig_fr_set);
+        hook_got(0x23cad0, hook_v2_ch_cfg, &orig_v2_ch_cfg);
+        hook_got(0x23d7c8, hook_dec_ch_cfg, &orig_dec_ch_cfg);
+    }
+
+    if (argc > 2 && strcmp(argv[2], "speaker") == 0) {
+        struct DolbyConfig {
+            uint32_t nSize;
+            uint8_t nVersion[4];
+            uint32_t nPortIndex;
+            char name[140];
+            char key[136];
+            int32_t value;
+            uint8_t pad[64];
+        } cfg{};
+        cfg.nSize = sizeof(cfg);
+        cfg.nVersion[0] = 1;
+        strcpy(cfg.name, "dolby");
+        strcpy(cfg.key, "dax-state");
+        cfg.value = 1;
+        OMX_ERRORTYPE e1 = comp->SetConfig(comp, (OMX_INDEXTYPE)0x6f100004, &cfg);
+        strcpy(cfg.key, "active-device");
+        cfg.value = 2; // AUDIO_DEVICE_OUT_SPEAKER -> endp=1 (0x211)
+        OMX_ERRORTYPE e2 = comp->SetConfig(comp, (OMX_INDEXTYPE)0x6f100004, &cfg);
+        printf("SetConfig(dax-state=1)=0x%x SetConfig(active-device=2)=0x%x\n", e1, e2);
+        fflush(stdout);
     }
 
     OMX_PARAM_PORTDEFINITIONTYPE inDef{}, outDef{};
