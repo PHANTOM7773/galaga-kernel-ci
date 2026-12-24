@@ -35,7 +35,7 @@ typedef int (*TocPresFn)(void*, void*);
 typedef int (*PsSelFn)(void*, void*, int*);
 typedef void* (*CchCtrlFn)(void*);
 typedef int (*MdVarFn)(void*, int, int, void*, void*);
-typedef uint64_t (*FrSetFn)(int, int, int);
+typedef __uint128_t (*FrSetFn)(int, int, int);
 
 static DecFn orig_v2_dec;
 static TocFeedFn orig_toc_feed;
@@ -100,12 +100,15 @@ static int hook_md_var(void* m, int a, int b, void* c, void* d) {
     }
     return r;
 }
-static uint64_t hook_fr_set(int a, int b, int c) {
-    uint64_t r = orig_fr_set(a, b, c);
+static __uint128_t hook_fr_set(int a, int b, int c) {
+    __uint128_t r = orig_fr_set(a, b, c);
+    uint64_t r0 = (uint64_t)r;
+    uint64_t r1 = (uint64_t)(r >> 64);
     if (g_trace_budget > 0) {
         g_trace_budget--;
-        printf("  [TRACE] get_frame_rate_setting(%d, %d, %d) -> %llu (hi=%u lo=%u)\n",
-               a, b, c, (unsigned long long)r, (uint32_t)(r >> 32), (uint32_t)r);
+        printf("  [TRACE] get_frame_rate_setting(%d, %d, %d) -> lo=%u hi=%u x1_lo=%u x1_hi=%u\n",
+               a, b, c, (uint32_t)r0, (uint32_t)(r0 >> 32),
+               (uint32_t)r1, (uint32_t)(r1 >> 32));
         fflush(stdout);
     }
     return r;
