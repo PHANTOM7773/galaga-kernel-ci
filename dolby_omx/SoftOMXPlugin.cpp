@@ -13,8 +13,10 @@
 #include <media/stagefright/foundation/AString.h>
 
 #include <dlfcn.h>
+#include <link.h>
 #include <math.h>
 #include <string.h>
+#include <sys/mman.h>
 
 namespace android {
 
@@ -31,6 +33,68 @@ static const struct {
 
 static const size_t kNumComponents =
     sizeof(kComponents) / sizeof(kComponents[0]);
+
+static uintptr_t g_ac4_base = 0;
+static int dbg_phdr_cb(struct dl_phdr_info* info, size_t, void*) {
+    if (info->dlpi_name && strstr(info->dlpi_name, "libstagefright_soft_ac4dec.so")) {
+        g_ac4_base = (uintptr_t)info->dlpi_addr;
+        return 1;
+    }
+    return 0;
+}
+typedef int (*TocFeedFn)(void*, const uint8_t*, size_t, int);
+typedef void* (*CchCtrlFn)(void*);
+typedef __uint128_t (*FrSetFn)(int, int, int);
+typedef int (*OutOpenFn)(void*, void*, void*, void**);
+static TocFeedFn g_orig_toc_feed = nullptr;
+static CchCtrlFn g_orig_cch_ctrl = nullptr;
+static FrSetFn g_orig_fr_set = nullptr;
+static OutOpenFn g_orig_out_open = nullptr;
+static int g_dbg_budget = 60;
+
+static int dbg_toc_feed(void* t, const uint8_t* b, size_t sz, int m) {
+    int r = g_orig_toc_feed(t, b, sz, m);
+    if (g_dbg_budget > 0) {
+        g_dbg_budget--;
+        uint32_t b0 = (b && sz >= 4) ? ((b[0]<<24)|(b[1]<<16)|(b[2]<<8)|b[3]) : 0;
+        uint32_t b1 = (b && sz >= 8) ? ((b[4]<<24)|(b[5]<<16)|(b[6]<<8)|b[7]) : 0;
+        ALOGI("DBG toc_feed(sz=%zu, m=%d, head=%08x %08x) -> %d", sz, m, b0, b1, r);
+    }
+    return r;
+}
+static void* dbg_cch_ctrl(void* cch) {
+    void* p = g_orig_cch_ctrl(cch);
+    if (g_dbg_budget > 0) {
+        g_dbg_budget--;
+        ALOGI("DBG cch_ctrl -> %p subf=%u", p, p ? *((uint32_t*)p + 2) : 999u);
+    }
+    return p;
+}
+static __uint128_t dbg_fr_set(int a, int b, int c) {
+    __uint128_t r = g_orig_fr_set(a, b, c);
+    uint64_t r0 = (uint64_t)r;
+    uint64_t r1 = (uint64_t)(r >> 64);
+    if (g_dbg_budget > 0) {
+        g_dbg_budget--;
+        ALOGI("DBG fr_set(%d, %d, %d) -> lo=%u hi=%u x1=(%u,%u)",
+              a, b, c, (uint32_t)r0, (uint32_t)(r0 >> 32), (uint32_t)r1, (uint32_t)(r1 >> 32));
+    }
+    return r;
+}
+static int dbg_out_open(void* a, void* b, void* c, void** d) {
+    uint32_t* cfg = (uint32_t*)a;
+    int r = g_orig_out_open(a, b, c, d);
+    ALOGI("DBG out_open(cfg0=0x%x cfg1=0x%x cfg3=0x%x) -> %d",
+          cfg ? cfg[0] : 0, cfg ? cfg[1] : 0, cfg ? cfg[3] : 0, r);
+    return r;
+}
+template <typename T>
+static void dbg_hook_got(uintptr_t off, T fn, T* orig) {
+    uintptr_t slot = g_ac4_base + off;
+    mprotect((void*)(slot & ~(uintptr_t)0xFFF), 4096, PROT_READ | PROT_WRITE);
+    if (!*orig) *orig = *(T*)slot;
+    *(T*)slot = fn;
+}
 
 extern "C" OMXPluginBase* createOMXPlugin() {
     ALOGI("Dolby SoftOMXPlugin createOMXPlugin");
@@ -181,6 +245,15 @@ OMX_ERRORTYPE SoftOMXPlugin::makeComponentInstance(
             OMX_ERRORTYPE tblErr = (*component)->SetParameter(
                     *component, (OMX_INDEXTYPE)0x6f400008, &tbl);
             ALOGI("Dolby AC4 tables SetParameter(0x6f400008) err=0x%x", tblErr);
+            g_ac4_base = 0;
+            dl_iterate_phdr(dbg_phdr_cb, nullptr);
+            if (g_ac4_base) {
+                dbg_hook_got(0x23d7b8, dbg_toc_feed, &g_orig_toc_feed);
+                dbg_hook_got(0x23dfd0, dbg_cch_ctrl, &g_orig_cch_ctrl);
+                dbg_hook_got(0x23dbf0, dbg_fr_set, &g_orig_fr_set);
+                dbg_hook_got(0x23d718, dbg_out_open, &g_orig_out_open);
+                ALOGI("DBG hooked ac4dec at base=0x%lx", (unsigned long)g_ac4_base);
+            }
         }
         ALOGI("Dolby component %s initialized cleanly", name);
         return OMX_ErrorNone;
