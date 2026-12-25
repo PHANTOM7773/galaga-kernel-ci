@@ -80,10 +80,7 @@ jobs:
           CONFIG_MQ_IOSCHED_ADIOS=y
           CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
           CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
-          CONFIG_ZRAM_WRITEBACK=y
-          CONFIG_ZRAM_MEMORY_TRACKING=y
           CONFIG_ZRAM_DEF_COMP_LZ4=y
-          CONFIG_LRU_GEN_STATS=y
           EOF
 
       - name: Integrate KernelSU-Next (Kleaf-safe physical copy)

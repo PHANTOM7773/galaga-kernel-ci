@@ -57,7 +57,7 @@ if [ -w /sys/block/zram0/comp_algorithm ] && ! grep -q '\[lz4\]' /sys/block/zram
       swapon /dev/block/zram0 -p 32758 2>/dev/null || true
   fi
 fi
-echo 60 > /proc/sys/vm/swappiness 2>/dev/null || true
+echo 50 > /proc/sys/vm/swappiness 2>/dev/null || true
 echo 80 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
 echo 50 > /proc/sys/vm/watermark_scale_factor 2>/dev/null || true
 echo 0 > /proc/sys/vm/watermark_boost_factor 2>/dev/null || true
@@ -76,10 +76,12 @@ if [ "$(settings get secure fingerprint_overlay_notification 2>/dev/null)" = "nu
   settings put secure fingerprint_overlay_notification 0 2>/dev/null || true
 fi
 
-# 5. Keep SystemUI AOT-compiled so post-flash oat cleanup doesn't leave it running from APK
-if dumpsys package com.android.systemui 2>/dev/null | grep -q 'status=run-from-apk'; then
-  (cmd package compile -m speed-profile -f com.android.systemui >/dev/null 2>&1 &)
-fi
+# 5. Keep core UI/Camera/Launcher APKs AOT-compiled so post-flash oat cleanup doesn't leave them on run-from-apk
+for pkg in com.android.systemui com.android.contacts com.android.incallui com.android.launcher com.android.settings com.oplus.aod com.nothing.camera; do
+  if dumpsys package "$pkg" 2>/dev/null | grep -q 'status=run-from-apk'; then
+    cmd package compile -m speed-profile -f "$pkg" >/dev/null 2>&1 || true
+  fi
+done &
 
 # 6. Enforce ADB auth lock once adb_keys are present & keep SUSFS stealth maps active
 if [ -s /data/misc/adb/adb_keys ] && [ -x /data/adb/ksud ]; then
