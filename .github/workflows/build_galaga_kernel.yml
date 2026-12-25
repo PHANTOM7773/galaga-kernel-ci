@@ -72,8 +72,8 @@ jobs:
         run: |
           bash ci/scripts/apply_pro_patches.sh src/kernel-6.1 ci/patches/pro
           sed -i 's/^CONFIG_ZRAM_DEF_COMP_LZORLE=y$/# CONFIG_ZRAM_DEF_COMP_LZORLE is not set/' src/kernel-6.1/arch/arm64/configs/gki_defconfig
-          sed -i 's/^# CONFIG_ZRAM_DEF_COMP_ZSTD is not set$/CONFIG_ZRAM_DEF_COMP_ZSTD=y/' src/kernel-6.1/arch/arm64/configs/gki_defconfig
-          sed -i 's/^CONFIG_ZRAM_DEF_COMP=.*/CONFIG_ZRAM_DEF_COMP="zstd"/' src/kernel-6.1/arch/arm64/configs/gki_defconfig
+          sed -i 's/^# CONFIG_ZRAM_DEF_COMP_LZ4 is not set$/CONFIG_ZRAM_DEF_COMP_LZ4=y/' src/kernel-6.1/arch/arm64/configs/gki_defconfig
+          sed -i 's/^CONFIG_ZRAM_DEF_COMP=.*/CONFIG_ZRAM_DEF_COMP="lz4"/' src/kernel-6.1/arch/arm64/configs/gki_defconfig
           cat <<'EOF' >> src/kernel-6.1/arch/arm64/configs/gki_defconfig
           CONFIG_SCHED_CASS=y
           CONFIG_SCHED_BORE=y
@@ -82,7 +82,7 @@ jobs:
           CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
           CONFIG_ZRAM_WRITEBACK=y
           CONFIG_ZRAM_MEMORY_TRACKING=y
-          CONFIG_ZRAM_DEF_COMP_ZSTD=y
+          CONFIG_ZRAM_DEF_COMP_LZ4=y
           CONFIG_LRU_GEN_STATS=y
           EOF
 

@@ -43,21 +43,21 @@ elif grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/nul
   echo bbr > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || true
 fi
 
-# 3. Re-assert MGLRU, ZRAM zstd, VM tuning, ADIOS I/O scheduler, & UFS read_ahead
+# 3. Re-assert MGLRU, ZRAM lz4 (low-latency for camera/UI DMA-BUF), VM tuning, ADIOS I/O scheduler, & UFS read_ahead
 echo 1000 > /sys/kernel/mm/lru_gen/min_ttl_ms 2>/dev/null || true
-if [ -w /sys/block/zram0/comp_algorithm ] && ! grep -q '\[zstd\]' /sys/block/zram0/comp_algorithm 2>/dev/null; then
+if [ -w /sys/block/zram0/comp_algorithm ] && ! grep -q '\[lz4\]' /sys/block/zram0/comp_algorithm 2>/dev/null; then
   avail_kb=$(awk '/MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null)
   swap_kb=$(awk '/\/dev\/block\/zram0/{print $4}' /proc/swaps 2>/dev/null)
   if [ -n "$avail_kb" ] && [ -n "$swap_kb" ] && [ "$avail_kb" -gt $((swap_kb + 524288)) ]; then
     swapoff /dev/block/zram0 2>/dev/null && \
       echo 1 > /sys/block/zram0/reset 2>/dev/null && \
-      echo zstd > /sys/block/zram0/comp_algorithm 2>/dev/null && \
+      echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null && \
       echo 4294967296 > /sys/block/zram0/disksize 2>/dev/null && \
       mkswap /dev/block/zram0 >/dev/null 2>&1 && \
       swapon /dev/block/zram0 -p 32758 2>/dev/null || true
   fi
 fi
-echo 80 > /proc/sys/vm/swappiness 2>/dev/null || true
+echo 60 > /proc/sys/vm/swappiness 2>/dev/null || true
 echo 80 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
 echo 50 > /proc/sys/vm/watermark_scale_factor 2>/dev/null || true
 echo 0 > /proc/sys/vm/watermark_boost_factor 2>/dev/null || true
@@ -76,7 +76,12 @@ if [ "$(settings get secure fingerprint_overlay_notification 2>/dev/null)" = "nu
   settings put secure fingerprint_overlay_notification 0 2>/dev/null || true
 fi
 
-# 5. Enforce ADB auth lock once adb_keys are present & keep SUSFS stealth maps active
+# 5. Keep SystemUI AOT-compiled so post-flash oat cleanup doesn't leave it running from APK
+if dumpsys package com.android.systemui 2>/dev/null | grep -q 'status=run-from-apk'; then
+  (cmd package compile -m speed-profile -f com.android.systemui >/dev/null 2>&1 &)
+fi
+
+# 6. Enforce ADB auth lock once adb_keys are present & keep SUSFS stealth maps active
 if [ -s /data/misc/adb/adb_keys ] && [ -x /data/adb/ksud ]; then
   /data/adb/ksud resetprop -n ro.adb.secure 1 2>/dev/null || true
 fi
