@@ -21,8 +21,8 @@ if [ -f "$MODDIR/system_ext/priv-app/SystemUI/SystemUI.apk" ]; then
   done
 fi
 
-# 1. Unlock EAS uclamp floors & latency sensitivity for UI/render cgroups
-for grp in top-app display foreground_window; do
+# 1. Unlock EAS uclamp floors, latency sensitivity & smooth sugov_ext ramp-down
+for grp in top-app display foreground foreground_window; do
   dir="/dev/cpuctl/$grp"
   if [ -d "$dir" ]; then
     echo 10 > "$dir/cpu.uclamp.min" 2>/dev/null || true
@@ -33,6 +33,8 @@ if [ -d /dev/cpuctl/multimedia ]; then
   echo 5 > /dev/cpuctl/multimedia/cpu.uclamp.min 2>/dev/null || true
   echo 1 > /dev/cpuctl/multimedia/cpu.uclamp.latency_sensitive 2>/dev/null || true
 fi
+echo 5000 > /sys/devices/system/cpu/cpufreq/policy0/sugov_ext/down_rate_limit_us 2>/dev/null || true
+echo 4000 > /sys/devices/system/cpu/cpufreq/policy4/sugov_ext/down_rate_limit_us 2>/dev/null || true
 
 # 2. Enforce TCP BBRv3 (or BBR fallback) if compiled into kernel
 if grep -qw bbr3 /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
@@ -41,9 +43,27 @@ elif grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/nul
   echo bbr > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || true
 fi
 
-# 3. Re-assert balanced VM, ADIOS I/O scheduler (if built), & UFS read_ahead
-echo 40 > /proc/sys/vm/swappiness 2>/dev/null || true
-for q in /sys/block/sda/queue /sys/block/dm-*/queue; do
+# 3. Re-assert MGLRU, ZRAM zstd, VM tuning, ADIOS I/O scheduler, & UFS read_ahead
+echo 1000 > /sys/kernel/mm/lru_gen/min_ttl_ms 2>/dev/null || true
+if [ -w /sys/block/zram0/comp_algorithm ] && ! grep -q '\[zstd\]' /sys/block/zram0/comp_algorithm 2>/dev/null; then
+  avail_kb=$(awk '/MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null)
+  swap_kb=$(awk '/\/dev\/block\/zram0/{print $4}' /proc/swaps 2>/dev/null)
+  if [ -n "$avail_kb" ] && [ -n "$swap_kb" ] && [ "$avail_kb" -gt $((swap_kb + 524288)) ]; then
+    swapoff /dev/block/zram0 2>/dev/null && \
+      echo 1 > /sys/block/zram0/reset 2>/dev/null && \
+      echo zstd > /sys/block/zram0/comp_algorithm 2>/dev/null && \
+      echo 4294967296 > /sys/block/zram0/disksize 2>/dev/null && \
+      mkswap /dev/block/zram0 >/dev/null 2>&1 && \
+      swapon /dev/block/zram0 -p 32758 2>/dev/null || true
+  fi
+fi
+echo 80 > /proc/sys/vm/swappiness 2>/dev/null || true
+echo 80 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
+echo 50 > /proc/sys/vm/watermark_scale_factor 2>/dev/null || true
+echo 0 > /proc/sys/vm/watermark_boost_factor 2>/dev/null || true
+echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
+echo 30 > /proc/sys/vm/compaction_proactiveness 2>/dev/null || true
+for q in /sys/block/sd*/queue /sys/block/dm-*/queue; do
   [ -w "$q/scheduler" ] && grep -qw adios "$q/scheduler" 2>/dev/null && echo adios > "$q/scheduler" 2>/dev/null || true
   [ -w "$q/read_ahead_kb" ] && echo 128 > "$q/read_ahead_kb" 2>/dev/null || true
 done

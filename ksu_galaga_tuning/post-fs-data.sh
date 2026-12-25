@@ -33,6 +33,9 @@ if [ -d "$MODDIR/overlay" ] || [ -f "$MODDIR/system_ext/priv-app/SystemUI/System
     if [ -f "$MODDIR/overlay/multimedia_display_brightness_config.xml" ]; then
         bind_ov_file "$MODDIR/overlay/multimedia_display_brightness_config.xml" /my_product/vendor/etc/multimedia_display_brightness_config.xml u:object_r:system_file:s0 644
     fi
+    if [ -f "$MODDIR/overlay/powercontable.xml" ]; then
+        bind_ov_file "$MODDIR/overlay/powercontable.xml" /vendor/etc/powercontable.xml u:object_r:vendor_configs_file:s0 644
+    fi
     if [ -f "$MODDIR/system_ext/priv-app/SystemUI/SystemUI.apk" ] && ! grep -q "/system_ext/priv-app/SystemUI/SystemUI.apk" /proc/mounts 2>/dev/null; then
         mount -o bind "$MODDIR/system_ext/priv-app/SystemUI/SystemUI.apk" /system_ext/priv-app/SystemUI/SystemUI.apk 2>/dev/null || true
     fi
